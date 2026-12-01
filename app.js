@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v96';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v97';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -231,6 +231,8 @@
   function enrich(v, dmy) {
     ['caller', 'driver', 'status', 'onTime', 'from', 'to', 'cur', 'item', 'remarks', 'nextProgram', 'phone', 'driverId', 'callTime', 'followUp', 'date', 'diesel', 'routeCheck']
       .forEach(k => { if (v[k] == null) v[k] = ''; });
+    // the new Calling Sheet's "LOADING STARTED" is Loading — shown and counted as the website always had it
+    if (/^loading\s*started$/i.test(String(v.status).trim())) v.status = 'Loading';
     v.cat = categorize(v.status, v.onTime);
     v.late = /late/i.test(v.onTime);
     v.callerName = v.caller || 'Unassigned';
@@ -1511,7 +1513,7 @@
       const calls = parseCsv(text).slice(1).map(x => ({ d: day(x[0]), t: mins(x[1]), s: up(x[2]) })).filter(x => x.d)
         .sort((a, b) => a.d.localeCompare(b.d) || a.t - b.t);
       let i = calls.length;
-      while (i > 0 && calls[i - 1].s === 'LOADING') i--;
+      while (i > 0 && /^LOADING( STARTED)?$/.test(calls[i - 1].s)) i--;   // "LOADING STARTED" is Loading too
       c.date = i < calls.length ? calls[i].d : '';   // the latest call not Loading (the store a call behind): no date
       c.err = '';
     } catch (e) { c.err = String((e && e.message) || e); }
