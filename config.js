@@ -16,16 +16,22 @@ window.VPT_CONFIG = {
   SHEET_ID: "1YpK_o9T-3SF_j8Z4hpMsukJDF5IFnDvfDZKPMLMZRLc",
   CALLING_GID: "211120940",
 
-  // Fastest + freshest: read the Calling Sheet straight from the Fleet sheet (≈1 s, no IMPORTRANGE delay).
-  // If that fails, the copy above (SHEET_ID / CALLING_GID) is used. DATE_ORDER: how that sheet writes dates.
-  CALLING_SOURCE: { SHEET_ID: "1wgG2K9phHMQPvIskvXF1OBHxNHFk8pegrKCi0hvuF6U", GID: "855099761", DATE_ORDER: "DMY" },
+  // Fastest + freshest: the Calling Sheet of the Fleet sheet itself (no IMPORTRANGE delay). Since 1 Dec 2026 that is a
+  // NEW sheet (1tIhN7AJ…, private) read from its "Publish to web" CSV (≈1 s; Google refreshes it within a few
+  // minutes); then the sheet itself (works only if it is shared), then the copy above (SHEET_ID / CALLING_GID).
+  // DATE_ORDER: how that sheet writes dates. (Old Fleet sheet, no longer used: 1wgG2K9phHMQPvIskvXF1OBHxNHFk8pegrKCi0hvuF6U)
+  CALLING_SOURCE: {
+    PUB_CSV: "https://docs.google.com/spreadsheets/d/e/2PACX-1vRJU8dbfeCb4mF_--EAIhxkzp7ar8WfPDhGuk3HN_jhTiIE21GxLvJl9UIt1kC0rCyr2JANQKuJeczv/pub?gid=855099761&single=true&output=csv",
+    SHEET_ID: "1tIhN7AJmsuHtq7NC9aa6LjXxs1GpacM0dU1lfxUfnIQ", GID: "855099761", DATE_ORDER: "DMY"
+  },
   RH_GID: "853440745",      // R&H tab: repair date + reason for the Caller wise print
   TUN_GID: "482471806",     // "T,U&N" tab: the U&N print for All callers is this tab, as the sheet shows it
   TLR_GID: "872282533",     // "T,L&R" tab: the L&R print for All callers (page 1 Loading, page 2 Running + Empty Running)
   RH_GID: "853440745",      // "R&H" tab: the R&H print for All callers
 
-  // "Pending calls" button: caller-wise calls from the Dashboard tab of the Fleet sheet
-  CALLS_SHEET_ID: "1wgG2K9phHMQPvIskvXF1OBHxNHFk8pegrKCi0hvuF6U",
+  // "Pending calls" button: caller-wise calls from the Dashboard tab of the (new) Fleet sheet — its published CSV first
+  CALLS_PUB_CSV: "https://docs.google.com/spreadsheets/d/e/2PACX-1vRJU8dbfeCb4mF_--EAIhxkzp7ar8WfPDhGuk3HN_jhTiIE21GxLvJl9UIt1kC0rCyr2JANQKuJeczv/pub?gid=1316490922&single=true&output=csv",
+  CALLS_SHEET_ID: "1tIhN7AJmsuHtq7NC9aa6LjXxs1GpacM0dU1lfxUfnIQ",
   CALLS_GID: "1316490922",
   CALLS_REFRESH_SECONDS: 60,
 

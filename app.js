@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v95';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v96';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -297,8 +297,14 @@
       if (/^\s*</.test(text)) throw new Error('Google Sheet is not shared — set "Anyone with the link: Viewer"');
       return text;
     };
-    // 1) the Fleet sheet itself — one quick request (gviz), freshest data
+    // 1) the Fleet sheet itself — its "Publish to web" CSV (the sheet is private), else gviz — freshest data
     const src = CFG.CALLING_SOURCE;
+    if (src && src.PUB_CSV) {
+      try {
+        const text = await getCsv(src.PUB_CSV, 15000);
+        if (/vehicle/i.test(text.slice(0, 600))) return { sig: text, grid: () => parseCsv(text), order: src.DATE_ORDER || '' };
+      } catch (e) { /* the sheet itself, then the copy */ }
+    }
     if (src && src.SHEET_ID) {
       try {
         const text = await getCsv('https://docs.google.com/spreadsheets/d/' + encodeURIComponent(src.SHEET_ID) +
@@ -1565,13 +1571,14 @@
     try {
       const base = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(CFG.CALLS_SHEET_ID), gid = encodeURIComponent(CFG.CALLS_GID);
       const ways = {
+        pub: () => getCallsCsv(CFG.CALLS_PUB_CSV, 12000).then(t => parseCalls(parseCsv(t))),   // the sheet's "Publish to web" CSV
         export: () => getCallsCsv(base + '/export?format=csv&gid=' + gid, 10000).then(t => parseCalls(parseCsv(t))),
         gviz: () => getCallsCsv(base + '/gviz/tq?tqx=out:csv&headers=0&gid=' + gid, 12000).then(t => parseCalls(parseCsv(t), true)),
         script: () => api('dashboard').then(res => parseCalls(res.grid || []))
       };
-      const label = { export: 'file', gviz: 'sheet', script: 'script' };
+      const label = { pub: 'published', export: 'file', gviz: 'sheet', script: 'script' };
       const pref = store.get(K_CALLS_VIA, null);
-      let order = ['export', 'gviz'].concat(LOCAL ? [] : ['script']);
+      let order = (CFG.CALLS_PUB_CSV ? ['pub'] : []).concat(['export', 'gviz'], LOCAL ? [] : ['script']);
       const fresh = !!pref && order.includes(pref.way) && Date.now() - (pref.at || 0) < 3600000;
       if (fresh) order = [pref.way].concat(order.filter(w => w !== pref.way));
       let calls = null;
