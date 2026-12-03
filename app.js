@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v98';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v99';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -308,12 +308,12 @@
     const src = CFG.CALLING_SOURCE || {}, ways = {};
     const gviz = (id, gid) => 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(id) + '/gviz/tq?tqx=out:csv&gid=' + encodeURIComponent(gid);
     if (src.PUB_CSV) ways.pub = [src.PUB_CSV, src.DATE_ORDER || ''];
-    if (src.SHEET_ID) ways.sheet = [gviz(src.SHEET_ID, src.GID), src.DATE_ORDER || ''];
+    if (src.SHEET_ID && !S.sheetPrivate) ways.sheet = [gviz(src.SHEET_ID, src.GID), src.DATE_ORDER || ''];   // asked once a visit while it is private
     ways.copy = [gviz(CFG.SHEET_ID, CFG.CALLING_GID), ''];
     const get = (name, ms) => getCsv(ways[name][0], ms).then(text => {
       if (!/vehicle/i.test(text.slice(0, 600))) throw new Error('not the Calling Sheet');
       return { sig: text, grid: () => parseCsv(text), order: ways[name][1], via: name };
-    });
+    }, e => { if (name === 'sheet') S.sheetPrivate = true; throw e; });
     const last = S.calVia;
     if (last && ways[last.name] && Date.now() - last.at < 300000) {
       try { return await get(last.name, 6000); } catch (e) { /* slow or failed: all of them again */ }
@@ -2695,7 +2695,8 @@
   /* ---------------- PDF / JPG downloads (the tools load only the first time they are used) ---------------- */
   const LIBS = {
     img: 'https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js',
-    pdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'
+    pdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
+    xlsx: 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'
   };
   const libLoads = {};
   function loadLib(url) {
@@ -2789,6 +2790,133 @@
     } catch (e) {
       toast((e && e.message) || 'Could not make the file', true);
     } finally {
+      label.textContent = was;
+      $$('.out-btns .btn').forEach(b => { b.disabled = false; });
+      S.exporting = false;
+    }
+  }
+
+  /* ---------------- Excel: the print as it is laid out on the screen — each cell's text, colour, bold, size, border,
+   * the merged cells, column widths and row heights — read from the pages. "All → Excel": Caller wise (a sheet per
+   * caller), U&N, L&R and R&H of all callers in one file. A4, one page wide when printed from Excel. ---------------- */
+  const XL_NAME = { caller: 'Caller wise', un: 'U&N', lr: 'L&R', rh: 'R&H' };
+  const argb = c => {
+    const m = String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
+    if (!m || (m[4] != null && +m[4] < 0.05)) return '';
+    return 'FF' + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join('').toUpperCase();
+  };
+  /** a worksheet name Excel takes (31 letters, none of \ / ? * [ ] :) and not used yet in the file */
+  function xlName(wb, name) {
+    const base = String(name).replace(/[\\\/?*[\]:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Sheet';
+    let n = base, i = 2;
+    while (wb.getWorksheet(n)) n = base.slice(0, 27) + ' (' + i++ + ')';
+    return n;
+  }
+  /** one print page's tables into the worksheet from row `at` on; returns the next free row */
+  function xlPage(ws, pg, at) {
+    const k = 14.67 / (parseFloat(getComputedStyle(pg).getPropertyValue('--fs')) || 11);   // the page's text size = Excel's 11 pt
+    const head = $('.ph', pg);   // the website's own reports: their title line
+    if (head) {
+      const c = ws.getCell(at, 1);
+      c.value = head.innerText.replace(/\s*\n\s*/g, '  ·  ').trim();
+      c.font = { name: 'Calibri', size: 13, bold: true };
+      at += 2;
+    }
+    $$('table', pg).forEach(t => {
+      const rows = Array.from(t.rows), taken = {}, side = ['Top', 'Right', 'Bottom', 'Left'], key = ['top', 'right', 'bottom', 'left'];
+      // column widths from a row of single cells (else the colgroup)
+      const wide = Math.max(0, ...rows.map(tr => Array.from(tr.cells).reduce((s, td) => s + td.colSpan, 0)));
+      const plain = rows.find(tr => tr.cells.length === wide && Array.from(tr.cells).every(td => td.colSpan === 1));
+      const px = plain ? Array.from(plain.cells, td => td.offsetWidth) : $$('col', t).map(cl => (parseFloat(cl.style.width) || 0) / 100 * t.offsetWidth);
+      px.forEach((w, i) => { const col = ws.getColumn(i + 1), cw = Math.max(4, Math.round(w * k / 7 * 10) / 10); if (!col.width || col.width < cw) col.width = cw; });
+      rows.forEach((tr, i) => {
+        const r = at + i;
+        if (tr.offsetHeight) ws.getRow(r).height = Math.max(12, Math.round(tr.offsetHeight * k * 0.75 * 10) / 10);
+        let c = 1;
+        Array.from(tr.cells).forEach(td => {
+          while (taken[r + ',' + c]) c++;
+          const cs = getComputedStyle(td), txt = td.innerText.replace(/ /g, ' ').replace(/[ \t]*\n[ \t]*/g, '\n').trim();
+          const fill = argb(cs.backgroundColor), color = argb(cs.color);
+          const style = {
+            font: Object.assign({ name: 'Calibri', size: Math.max(6, Math.round(parseFloat(cs.fontSize) * k * 0.75 * 2) / 2), bold: parseInt(cs.fontWeight, 10) >= 600 },
+              color && color !== 'FF000000' ? { color: { argb: color } } : {}),
+            alignment: { horizontal: /center/.test(cs.textAlign) ? 'center' : /right|end/.test(cs.textAlign) ? 'right' : 'left', vertical: 'middle', wrapText: true },
+            border: {}
+          };
+          if (fill && fill !== 'FFFFFFFF') style.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } };
+          side.forEach((s, j) => { if (parseFloat(cs['border' + s + 'Width']) > 0) style.border[key[j]] = { style: 'thin', color: { argb: argb(cs['border' + s + 'Color']) || 'FF000000' } }; });
+          const cs2 = td.colSpan || 1, rs = td.rowSpan || 1;
+          for (let y = 0; y < rs; y++) for (let x = 0; x < cs2; x++) {   // every cell of a merged block gets its look (Excel draws the borders per cell)
+            const cell = ws.getCell(r + y, c + x);
+            cell.font = style.font; cell.alignment = style.alignment; cell.border = style.border;
+            if (style.fill) cell.fill = style.fill;
+            if (y || x) taken[(r + y) + ',' + (c + x)] = 1;
+          }
+          ws.getCell(r, c).value = /^\d+$/.test(txt) ? +txt : txt;
+          if (cs2 > 1 || rs > 1) ws.mergeCells(r, c, r + rs - 1, c + cs2 - 1);
+          c += cs2;
+        });
+      });
+      at += rows.length + 1;   // an empty row after each table
+    });
+    return at;
+  }
+  /** the pages on the screen into worksheets: a sheet per caller (Caller wise), else one sheet with every page,
+   *  a page break between them */
+  function xlReport(wb, rep, all) {
+    const pages = $$('#printArea .page'), name = XL_NAME[rep] || 'Print';
+    if (!pages.length) return;
+    const sheet = (title, pgs) => {
+      const ws = wb.addWorksheet(xlName(wb, title), { views: [{ showGridLines: false }] });
+      ws.pageSetup = { paperSize: 9, orientation: pgs[0].classList.contains('landscape') ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+        horizontalCentered: true, margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0, footer: 0 } };
+      let at = 1;
+      pgs.forEach((pg, i) => {
+        at = xlPage(ws, pg, at);
+        if (i < pgs.length - 1) ws.getRow(at - 1).addPageBreak();
+      });
+    };
+    if ((REPORTS[rep] || {}).perCaller) pages.forEach(pg => sheet((all ? 'CW ' : '') + (pg.dataset.name || name), [pg]));
+    else sheet(name + (!all && S.print.caller ? ' ' + S.print.caller : ''), pages);
+  }
+  /** a sheet tab (U&N / L&R / R&H) read before it is put in the file */
+  async function tabReady(rep) {
+    const t = tabOf(rep);
+    if (t.grid) return;
+    if (!t.busy) { t.at = 0; await loadTun(rep); }
+    for (let i = 0; t.busy && i < 80; i++) await new Promise(r => setTimeout(r, 250));
+  }
+  async function exportExcel(all) {
+    if (S.exporting) return;
+    S.exporting = true;
+    const btn = $(all ? '#xlsAllBtn' : '#xlsBtn'), label = $('span', btn), was = label.textContent;
+    const keep = { rep: S.print.rep, caller: S.print.caller };
+    $$('.out-btns .btn').forEach(b => { b.disabled = true; });
+    try {
+      label.textContent = 'Excel…';
+      await loadLib(LIBS.xlsx);
+      const wb = new window.ExcelJS.Workbook();
+      wb.creator = COMPANY;
+      const d = S.dataDate || todayKey(), date = d.slice(8, 10) + '-' + d.slice(5, 7) + '-' + d.slice(0, 4);
+      if (all) {
+        for (const rep of ['caller', 'un', 'lr', 'rh']) {
+          label.textContent = XL_NAME[rep] + '…';
+          S.print.rep = rep; S.print.caller = '';
+          if (SHEET_PRINTS[rep]) await tabReady(rep);
+          renderPrint();
+          xlReport(wb, rep, true);
+        }
+      } else xlReport(wb, S.print.rep, false);
+      if (!wb.worksheets.length) throw new Error('Nothing to put in Excel yet');
+      const buf = await wb.xlsx.writeBuffer();
+      const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      saveFile(url, 'Daman_' + (all ? 'All-reports' : safeName(XL_NAME[keep.rep] || 'Print').replace(/-+/g, '-') + (keep.caller ? '_' + safeName(keep.caller) : '')) + '_' + date + '.xlsx');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      toast(all ? 'Excel downloaded — ' + wb.worksheets.length + ' sheets' : 'Excel downloaded');
+    } catch (e) {
+      toast((e && e.message) || 'Could not make the Excel file', true);
+    } finally {
+      if (all) { S.print.rep = keep.rep; S.print.caller = keep.caller; renderPrint(); }
       label.textContent = was;
       $$('.out-btns .btn').forEach(b => { b.disabled = false; });
       S.exporting = false;
@@ -5401,6 +5529,8 @@
     $('#pdfBtn').addEventListener('click', () => downloadOut('pdf'));
     $('#clearProgBtn').addEventListener('click', clearPrintedPrograms);
     $('#jpgBtn').addEventListener('click', () => downloadOut('jpg'));
+    $('#xlsBtn').addEventListener('click', () => exportExcel(false));
+    $('#xlsAllBtn').addEventListener('click', () => exportExcel(true));
     window.addEventListener('beforeprint', () => { if (S.view !== 'print') setView('print'); });
     let rt = null;
     window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (S.view === 'print') scalePreview(); }, 150); });
