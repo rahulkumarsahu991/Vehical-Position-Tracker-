@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v97';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v98';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -223,9 +223,11 @@
       if (v.dateKey) dateCount[v.dateKey] = (dateCount[v.dateKey] || 0) + 1;
       if (seen[v.vno] != null) out[seen[v.vno]] = v; else { seen[v.vno] = out.length; out.push(v); }
     });
-    let dataDate = '', best = 0;
+    let dataDate = '', best = 0, stamp = '';
     Object.keys(dateCount).forEach(k => { if (dateCount[k] > best || (dateCount[k] === best && k > dataDate)) { best = dateCount[k]; dataDate = k; } });
-    return { vehicles: out, dataDate: dataDate };
+    // the newest call in it ("2026-12-03 0653"): how up to date this copy of the sheet is
+    out.forEach(v => { const m = timeMin(v.callTime), k = v.dateKey && m != null ? v.dateKey + ' ' + String(m).padStart(4, '0') : ''; if (k > stamp) stamp = k; });
+    return { vehicles: out, dataDate: dataDate, stamp: stamp };
   }
 
   function enrich(v, dmy) {
@@ -290,7 +292,11 @@
     finally { if (t) clearTimeout(t); }
   }
 
-  /** → { sig, grid() } — the CSV is parsed only when it differs from last time (saves work on slow phones) */
+  /** → { sig, grid() } — the CSV is parsed only when it differs from last time (saves work on slow phones).
+   *  The Calling Sheet can be read three ways — the Fleet sheet's "Publish to web" CSV (1–11 s: slow when Google has
+   *  it cold), the Fleet sheet itself (only if it is shared) and this sheet's copy of it (IMPORTRANGE, ≈1.5 s) — so
+   *  all of them are asked at once and the first good answer wins; then that one alone while it answers within 6 s,
+   *  all of them again after 5 minutes (a phone's data stays low). refresh() never puts an older copy over a newer one. */
   async function loadCallingGrid() {
     const getCsv = async (url, ms) => {
       const r = await fetchWithTimeout(url, { cache: 'no-store' }, ms);
@@ -299,31 +305,34 @@
       if (/^\s*</.test(text)) throw new Error('Google Sheet is not shared — set "Anyone with the link: Viewer"');
       return text;
     };
-    // 1) the Fleet sheet itself — its "Publish to web" CSV (the sheet is private), else gviz — freshest data
-    const src = CFG.CALLING_SOURCE;
-    if (src && src.PUB_CSV) {
-      try {
-        const text = await getCsv(src.PUB_CSV, 15000);
-        if (/vehicle/i.test(text.slice(0, 600))) return { sig: text, grid: () => parseCsv(text), order: src.DATE_ORDER || '' };
-      } catch (e) { /* the sheet itself, then the copy */ }
+    const src = CFG.CALLING_SOURCE || {}, ways = {};
+    const gviz = (id, gid) => 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(id) + '/gviz/tq?tqx=out:csv&gid=' + encodeURIComponent(gid);
+    if (src.PUB_CSV) ways.pub = [src.PUB_CSV, src.DATE_ORDER || ''];
+    if (src.SHEET_ID) ways.sheet = [gviz(src.SHEET_ID, src.GID), src.DATE_ORDER || ''];
+    ways.copy = [gviz(CFG.SHEET_ID, CFG.CALLING_GID), ''];
+    const get = (name, ms) => getCsv(ways[name][0], ms).then(text => {
+      if (!/vehicle/i.test(text.slice(0, 600))) throw new Error('not the Calling Sheet');
+      return { sig: text, grid: () => parseCsv(text), order: ways[name][1], via: name };
+    });
+    const last = S.calVia;
+    if (last && ways[last.name] && Date.now() - last.at < 300000) {
+      try { return await get(last.name, 6000); } catch (e) { /* slow or failed: all of them again */ }
     }
-    if (src && src.SHEET_ID) {
-      try {
-        const text = await getCsv('https://docs.google.com/spreadsheets/d/' + encodeURIComponent(src.SHEET_ID) +
-          '/gviz/tq?tqx=out:csv&gid=' + encodeURIComponent(src.GID), 15000);
-        if (/vehicle/i.test(text.slice(0, 600))) return { sig: text, grid: () => parseCsv(text), order: src.DATE_ORDER || '' };
-      } catch (e) { /* fall back to the copy */ }
-    }
+    try {
+      const r = await Promise.any(Object.keys(ways).map(n => get(n, 15000)));
+      S.calVia = { name: r.via, at: Date.now() };
+      return r;
+    } catch (e) { /* none answered: the copy as a file, then the Apps Script */ }
     // 2) the copy in the vehicle position sheet
     const url = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(CFG.SHEET_ID) +
       '/export?format=csv&gid=' + encodeURIComponent(CFG.CALLING_GID);
     try {
       const text = await getCsv(url, 30000);
-      return { sig: text, grid: () => parseCsv(text), order: '' };
+      return { sig: text, grid: () => parseCsv(text), order: '', via: 'file' };
     } catch (e) {
       if (!LOCAL) { // fall back to the Apps Script (works even if the sheet is private)
         const res = await api('calling');
-        return { sig: JSON.stringify(res.grid), grid: () => res.grid, order: '' };
+        return { sig: JSON.stringify(res.grid), grid: () => res.grid, order: '', via: 'script' };
       }
       throw e;
     }
@@ -522,11 +531,19 @@
       if (sig !== S.gridSig) {
         try {
           const old = S.byVno, compare = !!S.gridSig && !S.fromCache;
-          const grid = cal.value.grid();
-          setData(parseCalling(grid, cal.value.order));
-          S.gridSig = sig; S.fromCache = false; S.sheetError = ''; S.sheetChangedAt = Date.now(); changed = true;
-          if (compare) markChanged(old);
-          store.set(K.cache, { at: Date.now(), grid: grid, order: cal.value.order });
+          const grid = cal.value.grid(), data = parseCalling(grid, cal.value.order);
+          // another copy of the sheet a few minutes behind the one shown: keep what is shown, and ask the copy that is
+          // ahead next time (the one shown is always taken, so a row taken out of the sheet still goes)
+          const via = cal.value.via || '';
+          if (S.dataStamp && data.stamp && data.stamp < S.dataStamp && via !== S.dataVia) {
+            if (S.dataVia) S.calVia = { name: S.dataVia, at: Date.now() };
+          } else {
+            setData(data);
+            S.dataStamp = data.stamp; S.dataVia = via;
+            S.gridSig = sig; S.fromCache = false; S.sheetError = ''; S.sheetChangedAt = Date.now(); changed = true;
+            if (compare) markChanged(old);
+            store.set(K.cache, { at: Date.now(), grid: grid, order: cal.value.order });
+          }
         } catch (e) { S.sheetError = e.message || String(e); changed = true; }
       }
       if (S.sheetError && sig === S.gridSig) { S.sheetError = ''; changed = true; }
