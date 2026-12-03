@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v100';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v101';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -2535,10 +2535,17 @@
       { from: 7, w: [24, 43, 24.6, 18.9, 24, 43, 24.6, 18.9], sets: [[0, 3], [4, 7]], name: 'Running' }],
     rh: [{ from: 0, w: [29.4, 17.4, 32.2, 38.6, 2.6, 26.5, 23.4], sets: [[0, 3], [5, 6]], name: '' }]
   };
+  /** since Dec 2026 the sheet's Loading (A–D) is one set of 4: Loading · From Location · Duration · Remark
+   *  (sheet 180 / 250 / 150 / 173 px; Duration is short, Remark long) — seen by "Remark" in D2 */
+  function sheetLayout(rep, grid) {
+    const L = SHEET_LAYOUT[rep];
+    if (rep !== 'lr' || !/^remark/i.test(String((grid[1] || [])[3] || '').trim())) return L;
+    return [Object.assign({}, L[0], { w: [24, 30, 15, 31], sets: [[0, 3]] })].concat(L.slice(1));
+  }
   function sheetPagesHtml(rep, grid, orient) {
     const isHead = x => /\(\d+\+?\)\s*$/.test(x) && !/^\d+\./.test(x);
     const headCls = x => (/^repair/i.test(x) ? 'tun-rep' : /^emergency/i.test(x) ? 'tun-emg' : 'tun-cat');
-    return SHEET_LAYOUT[rep].map(pg => {
+    return sheetLayout(rep, grid).map(pg => {
       const n = pg.w.length, sum = pg.w.reduce((a, b) => a + b, 0);
       const cell = (r, i) => String((grid[r] || [])[pg.from + i] == null ? '' : grid[r][pg.from + i]).trim();
       let last = grid.length - 1;   // this page's last row with something in it
