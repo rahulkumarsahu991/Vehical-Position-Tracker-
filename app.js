@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v99';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v100';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -2890,7 +2890,7 @@
     if (S.exporting) return;
     S.exporting = true;
     const btn = $(all ? '#xlsAllBtn' : '#xlsBtn'), label = $('span', btn), was = label.textContent;
-    const keep = { rep: S.print.rep, caller: S.print.caller };
+    const keep = { rep: S.print.rep, caller: S.print.caller, orient: S.print.orient };
     $$('.out-btns .btn').forEach(b => { b.disabled = true; });
     try {
       label.textContent = 'Excel…';
@@ -2901,7 +2901,8 @@
       if (all) {
         for (const rep of ['caller', 'un', 'lr', 'rh']) {
           label.textContent = XL_NAME[rep] + '…';
-          S.print.rep = rep; S.print.caller = '';
+          // All → Excel: Caller wise always landscape, U&N / L&R / R&H always portrait (whatever Page is set to)
+          S.print.rep = rep; S.print.caller = ''; S.print.orient = rep === 'caller' ? 'landscape' : 'portrait';
           if (SHEET_PRINTS[rep]) await tabReady(rep);
           renderPrint();
           xlReport(wb, rep, true);
@@ -2916,7 +2917,7 @@
     } catch (e) {
       toast((e && e.message) || 'Could not make the Excel file', true);
     } finally {
-      if (all) { S.print.rep = keep.rep; S.print.caller = keep.caller; renderPrint(); }
+      if (all) { S.print.rep = keep.rep; S.print.caller = keep.caller; S.print.orient = keep.orient; renderPrint(); }
       label.textContent = was;
       $$('.out-btns .btn').forEach(b => { b.disabled = false; });
       S.exporting = false;
