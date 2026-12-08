@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v101';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v102';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -2328,7 +2328,7 @@
         $('#repCols').disabled = true;
         $('#repHint').textContent = 'Same as the sheet’s “' + SHEET_PRINTS[sp].tab + '” tab (read live from the sheet).' +
           (sp === 'un' ? ' A Next Load / Broker the sheet leaves blank shows the program given on this website (✓ = driver informed) — tap it to give one.' : '');
-        area.innerHTML = '<div class="pages">' + (sp === 'un' ? tunPageHtml(t.grid, o) : sheetPagesHtml(sp, t.grid, o)) + '</div>';
+        area.innerHTML = '<div class="pages"' + (sp === 'lr' ? ' data-same="1"' : '') + '>' + (sp === 'un' ? tunPageHtml(t.grid, o) : sheetPagesHtml(sp, t.grid, o)) + '</div>';   // L&R: every page in one text size
         const pe = $('.pages', area);
         pe._tun = sp === 'un' ? pe.innerHTML : null;   // U&N: laid out by tunPaginate (11px or more, more pages if need be)
         setPageSize(o);
@@ -2542,7 +2542,62 @@
     if (rep !== 'lr' || !/^remark/i.test(String((grid[1] || [])[3] || '').trim())) return L;
     return [Object.assign({}, L[0], { w: [24, 30, 15, 31], sets: [[0, 3]] })].concat(L.slice(1));
   }
+  /** L&R for all callers: Loading (A–D) and Running + Empty Running (H–O: the sheet's two column sets, the second one
+   *  under the first) each as ONE list of 4 wide columns, LR_PER_PAGE vehicles a page at most — Loading 51 on goes on a
+   *  page of its own under its name and headings again — so the text is big; every L&R page in one size (fitPages) */
+  const LR_PER_PAGE = 50;
+  function lrPagesHtml(grid, orient) {
+    const isHead = x => /\(\d+\+?\)\s*$/.test(x) && !/^\d+\./.test(x);
+    const headCls = x => (/^repair/i.test(x) ? 'tun-rep' : /^emergency/i.test(x) ? 'tun-emg' : 'tun-cat');
+    const isVeh = x => /^\d+\.\s*\S/.test(x), filled = r => r.some(Boolean);
+    const name = x => x.replace(/\s*\(\d+\+?\)\s*$/, '').toUpperCase();
+    // the flowed list's widths: Loading · From Location · Duration · Remark / Running · Route · Current Location · Loading Date (Days)
+    const W = { Loading: [24, 30, 15, 31], Running: [22, 37, 21, 20] };
+    const out = [];
+    sheetLayout('lr', grid).forEach(pg => {
+      const k = pg.sets[0][1] - pg.sets[0][0] + 1;
+      const cell = (r, i) => String((grid[r] || [])[pg.from + i] == null ? '' : grid[r][pg.from + i]).trim();
+      let rows = [];
+      pg.sets.forEach(([a], si) => {   // the sets one under the other; the 2nd set's "Running (51+)" (same block) left out
+        const set = [];
+        for (let r = 1; r < grid.length; r++) set.push(Array.from({ length: k }, (_, i) => cell(r, a + i)));
+        while (set.length && !filled(set[set.length - 1])) set.pop();
+        if (si) {
+          while (set.length && !filled(set[0])) set.shift();
+          const open = rows.slice().reverse().find(r => isHead(r[0]));
+          if (set.length && open && isHead(set[0][0]) && name(set[0][0]) === name(open[0])) set.shift();
+          else if (set.length && rows.length) rows.push(Array(k).fill(''));   // a new block: one empty row before it
+        }
+        rows = rows.concat(set);
+      });
+      // pages of LR_PER_PAGE vehicles at most; a page that goes on with a block starts with its name + headings again
+      const pages = [];
+      let cur = [], n = 0, head = null;
+      const close = () => { while (cur.length && !filled(cur[cur.length - 1])) cur.pop(); if (cur.length) pages.push(cur); cur = []; n = 0; };
+      rows.forEach(r => {
+        if (isHead(r[0])) { head = r; if (n >= LR_PER_PAGE) close(); }
+        else if (isVeh(r[0]) && n >= LR_PER_PAGE) { close(); if (head) cur.push(head); }
+        if (!cur.length && !filled(r)) return;   // no empty row at the top of a page
+        cur.push(r);
+        if (isVeh(r[0])) n++;
+      });
+      close();
+      const w = W[pg.name] && W[pg.name].length === k ? W[pg.name] : pg.w.slice(0, k), sum = w.reduce((a, b) => a + b, 0);
+      pages.forEach((list, pi) => {
+        const body = list.map(r => '<tr>' + r.map((x, i) => {
+          if (isHead(r[0])) return '<td class="' + (i ? 'tun-hd' : headCls(x)) + '">' + esc(x) + '</td>';
+          // a vehicle number ("52. CG08AU0411") and a date stay on one line (fitOne makes the text smaller for that)
+          return /^\d+\.\s*\S+$|^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(x) ? '<td class="nw"><span>' + esc(x) + '</span></td>' : '<td>' + esc(x) + '</td>';
+        }).join('') + '</tr>').join('');
+        out.push('<div class="page ' + orient + '" data-maxfs="19" data-top="19" data-name="' + esc('L&R All callers ' + pg.name + (pages.length > 1 ? ' (' + (pi + 1) + ')' : '')) + '">' +
+          '<div class="page-inner"><table class="tun lr"><colgroup>' + w.map(x => '<col style="width:' + (x / sum * 100).toFixed(2) + '%">').join('') + '</colgroup>' +
+          '<tr class="tun-top"><td colspan="' + k + '">' + esc(cell(0, 0) || String((grid[0] || [])[0] || '').trim()) + '</td></tr>' + body + '</table></div></div>');
+      });
+    });
+    return out.join('');
+  }
   function sheetPagesHtml(rep, grid, orient) {
+    if (rep === 'lr') return lrPagesHtml(grid, orient);
     const isHead = x => /\(\d+\+?\)\s*$/.test(x) && !/^\d+\./.test(x);
     const headCls = x => (/^repair/i.test(x) ? 'tun-rep' : /^emergency/i.test(x) ? 'tun-emg' : 'tun-cat');
     return sheetLayout(rep, grid).map(pg => {
@@ -2988,7 +3043,12 @@
     if (!pagesEl) return;
     unscalePreview(pagesEl);
     tunPaginate(pagesEl);
-    $$('.page', pagesEl).forEach(fitOne);
+    const pages = $$('.page', pagesEl);
+    if (pagesEl.dataset.same) pages.forEach(p => { if (p.dataset.top) p.dataset.maxfs = p.dataset.top; });
+    const sizes = pages.map(fitOne);
+    // L&R: every page in the size the fullest page can have (not 13px on one page and 19px on the next)
+    const least = Math.min(...sizes.filter(Boolean));
+    if (pagesEl.dataset.same && isFinite(least)) pages.forEach((p, i) => { if (sizes[i] !== least) { p.dataset.maxfs = least; fitOne(p); } });
     scalePreview();
   }
   /** returns the font size used, or 0 when even the smallest text does not fit (page then runs onto a 2nd sheet) */

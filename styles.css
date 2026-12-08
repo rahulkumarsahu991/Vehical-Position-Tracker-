@@ -1379,6 +1379,9 @@ table.tun td {
 }
 table.tun td.nw, table.pf td.nw { white-space: nowrap; overflow-wrap: normal; }   /* vehicle number / date: one line */
 table.tun.un td { overflow-wrap: normal; }   /* U&N: words are never cut (tunPaginate makes the text smaller instead) */
+/* L&R: 50 vehicles a page — rows as tight as the sheet's, so the text can be bigger */
+table.tun.lr { line-height: 1.12; }
+table.tun.lr td { height: calc(var(--fs) * 1.22); padding: .15mm .8mm; overflow-wrap: normal; }
 table.tun.un td.prog { font-size: .9em; line-height: 1.15; }   /* the website's programs (From → To ₹rate, 1) 2)) in the narrow Next Load */
 table.tun .tun-top td, table.tun .tun-cat, table.tun .tun-hd { font-weight: 700; }
 table.tun .tun-top td { padding: 1mm; }
