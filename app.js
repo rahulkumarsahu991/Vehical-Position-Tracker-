@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v103';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v104';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -2629,16 +2629,26 @@
       const rows = [];
       for (let r = 0; r <= last; r++) {
         if (r === 0) { rows.push('<tr class="tun-top"><td colspan="' + n + '">' + esc(cell(0, 0)) + '</td></tr>'); continue; }
-        const cls = Array(n).fill('');
+        const cls = Array(n).fill(''), span = Array(n).fill(1);
         pg.sets.forEach(([a, b]) => {
           const h = cell(r, a);
+          // R&H: "Vehicle Under Repair at Office" — a title across its set (yellow, as in the sheet), then its
+          // headings "Vehicle Number · Date · Location · Reason" in blue
+          if (h && !isHead(h) && !/^\d+\.|^[A-Z]{2}\d/i.test(h) && /^vehicle\s*(number|no)\b/i.test(cell(r + 1, a)) &&
+              Array.from({ length: b - a }, (_, i) => cell(r, a + 1 + i)).every(x => !x)) {
+            cls[a] = 'tun-rep tun-title'; span[a] = b - a + 1;
+            for (let i = a + 1; i <= b; i++) span[i] = 0;
+            return;
+          }
+          if (/^vehicle\s*(number|no)\b/i.test(h) && r > 1) { for (let i = a; i <= b; i++) cls[i] = 'tun-hd'; return; }
           if (!isHead(h) && r !== 1) return;
           cls[a] = isHead(h) ? headCls(h) : 'tun-cat';
           for (let i = a + 1; i <= b; i++) cls[i] = 'tun-hd';
         });
-        // a vehicle number ("52. CG08AU0411") and a date stay on one line (fitOne makes the text smaller for that)
-        cls.forEach((c, i) => { if (!c && /^\d+\.\s*\S+$|^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(cell(r, i))) cls[i] = 'nw'; });
-        rows.push('<tr>' + cls.map((c, i) => '<td' + (c ? ' class="' + c + '"' : '') + '>' + (c === 'nw' ? '<span>' + esc(cell(r, i)) + '</span>' : esc(cell(r, i))) + '</td>').join('') + '</tr>');
+        // a vehicle number ("52. CG08AU0411" / "CG08AK4411") and a date stay on one line (fitOne makes the text smaller for that)
+        cls.forEach((c, i) => { if (!c && /^\d+\.\s*\S+$|^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{3,4}$|^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(cell(r, i))) cls[i] = 'nw'; });
+        rows.push('<tr>' + cls.map((c, i) => !span[i] ? '' : '<td' + (span[i] > 1 ? ' colspan="' + span[i] + '"' : '') + (c ? ' class="' + c + '"' : '') + '>' +
+          (c === 'nw' ? '<span>' + esc(cell(r, i)) + '</span>' : esc(cell(r, i)).replace(/\n/g, '<br>')) + '</td>').join('') + '</tr>');
       }
       return '<div class="page ' + orient + '" data-maxfs="17" data-name="' + esc(SHEET_PRINTS[rep].own + ' All callers' + (pg.name ? ' ' + pg.name : '')) + '"><div class="page-inner"><table class="tun"><colgroup>' +
         pg.w.map(w => '<col style="width:' + (w / sum * 100).toFixed(2) + '%">').join('') + '</colgroup>' + rows.join('') + '</table></div></div>';
