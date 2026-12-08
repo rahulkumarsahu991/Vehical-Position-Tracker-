@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v102';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v103';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -314,13 +314,31 @@
       if (!/vehicle/i.test(text.slice(0, 600))) throw new Error('not the Calling Sheet');
       return { sig: text, grid: () => parseCsv(text), order: ways[name][1], via: name };
     }, e => { if (name === 'sheet') S.sheetPrivate = true; throw e; });
+    // 0) LIVE: the Apps Script reads the Fleet sheet itself this second (fleet-9) — the published CSV and the copy can
+    // be minutes behind it. Once it answers it is asked alone; when it is slow / fails the quick copies below are used
+    // (and it is tried again after 2 minutes). On the first load the quick copies are shown at once and the live one
+    // replaces them as soon as it comes.
+    if (S.liveNext) { const r = S.liveNext; S.liveNext = null; return r; }
+    const live = ms => api('callingLive', {}, ms).then(res => {
+      const text = String(res.csv || '');
+      if (!/vehicle/i.test(text.slice(0, 600))) throw new Error('not the Calling Sheet');
+      S.liveAt = Date.now();
+      return { sig: text, grid: () => parseCsv(text), order: src.DATE_ORDER || '', via: 'live' };
+    }, e => { S.liveFail = Date.now(); if (/unknown action/i.test((e && e.message) || '')) S.liveOff = true; throw e; });
+    const canLive = !LOCAL && !S.liveOff && !(S.liveFail > (S.liveAt || 0) && Date.now() - S.liveFail < 120000);
+    if (canLive && S.liveAt) {
+      try { return await live(10000); } catch (e) { /* slow or failed: the quick copies */ }
+    }
+    const liveP = canLive && !S.liveAt ? live(20000) : null;
+    // a quick copy was shown first: the live one goes on screen as soon as it comes (the next refresh takes it)
+    const later = () => { if (liveP) liveP.then(r => { S.liveNext = r; const kick = () => (S.loading ? setTimeout(kick, 300) : refresh()); kick(); }, () => {}); };
     const last = S.calVia;
     if (last && ways[last.name] && Date.now() - last.at < 300000) {
-      try { return await get(last.name, 6000); } catch (e) { /* slow or failed: all of them again */ }
+      try { const r = await get(last.name, 6000); later(); return r; } catch (e) { /* slow or failed: all of them again */ }
     }
     try {
-      const r = await Promise.any(Object.keys(ways).map(n => get(n, 15000)));
-      S.calVia = { name: r.via, at: Date.now() };
+      const r = await Promise.any(Object.keys(ways).map(n => get(n, 15000)).concat(liveP ? [liveP] : []));
+      if (r.via !== 'live') { S.calVia = { name: r.via, at: Date.now() }; later(); }
       return r;
     } catch (e) { /* none answered: the copy as a file, then the Apps Script */ }
     // 2) the copy in the vehicle position sheet
@@ -535,7 +553,10 @@
           // another copy of the sheet a few minutes behind the one shown: keep what is shown, and ask the copy that is
           // ahead next time (the one shown is always taken, so a row taken out of the sheet still goes)
           const via = cal.value.via || '';
-          if (S.dataStamp && data.stamp && data.stamp < S.dataStamp && via !== S.dataVia) {
+          // (the live sheet is shown and a copy with the same newest call comes while live is briefly away: the copy
+          // may still miss an edit — kept out for 3 minutes)
+          if (S.dataStamp && data.stamp && via !== S.dataVia && (data.stamp < S.dataStamp ||
+              (S.dataVia === 'live' && data.stamp === S.dataStamp && Date.now() - (S.liveAt || 0) < 180000))) {
             if (S.dataVia) S.calVia = { name: S.dataVia, at: Date.now() };
           } else {
             setData(data);
