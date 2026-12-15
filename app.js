@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v105';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v106';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -2755,10 +2755,11 @@
     return pages.length + (cut ? 100 : 0);
   }
   function tunOnePage(grid, orient, name) {
-    // column widths (A–G: Unloading · To Location · Item · Next Load · Aproved · Remark · Duration) — the sheet's
-    // 21.38 / 27.63 / 17.63 / 17.63 / 13.88 / 28.63 / 16.38 with Next Load wider (the website's programs go there; in
-    // No Program it is the 3rd column, so both C and D), taken from To Location, Aproved, Remark and Duration
-    const W = [21.38, 23, 27, 27, 10.5, 21, 13.5];
+    // column widths (A–G: Unloading · From - To Location · Item · Next Load · Aproved · Remark · Duration) — the sheet's
+    // 21.38 / 36.5 / 17.63 / 17.63 / 13.88 / 28.63 / 16.38 (v106: From - To Location wide enough for one line,
+    // e.g. "SHREE CEMENT - CHANDRAPUR (1)") with Next Load wider (the website's programs go there; in
+    // No Program it is the 3rd column: 16 keeps "2) GUNJEWAHI" on one line), Aproved and Duration narrower
+    const W = [19, 35.5, 16, 22, 9, 23, 10.5];
     const cols =Math.min(Math.max(...grid.map(r => { let k = r.length; while (k && !String(r[k - 1] || '').trim()) k--; return k; })), 10) || W.length;
     const widths = Array.from({ length: cols }, (_, i) => W[i] || 16), sum = widths.reduce((a, b) => a + b, 0);
     let heads = [], blocks = 0, blank = true;
