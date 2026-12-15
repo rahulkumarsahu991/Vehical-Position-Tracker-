@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v104';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v105';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -2396,12 +2396,15 @@
   function printfBlocks(vs) {
     const by = {};
     vs.forEach(v => { (by[v.cat] = by[v.cat] || []).push(v); });
-    const list = k => (by[k] || []).slice().sort((a, b) => (placeKey(a) || '~').localeCompare(placeKey(b) || '~') || a.vno.localeCompare(b.vno));
+    // Unloading sorted by "To (Item)" as the tab sorts it; the rest by their place
+    const key = v => v.cat === 'unloading' && v.to ? v.to + (v.item ? ' (' + v.item + ')' : '') : placeKey(v);
+    const list = k => (by[k] || []).slice().sort((a, b) => (key(a) || '~').localeCompare(key(b) || '~') || a.vno.localeCompare(b.vno));
     const L = [], R = [];
     const add = (side, label, fill, heads, rows, edit) => { if (rows.length) side.push({ label: label, fill: fill, heads: heads, rows: rows, edit: !!edit }); };
-    // the 3rd column of Loading / Unloading: the vehicle's Remarks from the Calling Sheet (its column Y), as the tab does
+    // the 3rd column of Loading / Unloading: the vehicle's Remarks from the Calling Sheet (its column Y), as the tab does;
+    // Unloading's 2nd column = From - To (Item), like the tab's "FROM - TO LOCATION (ITEM)"
     add(L, 'LOADING', 'orange', ['FROM LOCATION', 'Remark'], list('loading').map(v => [v.vno, esc(v.from), esc(v.remarks)]));
-    add(L, 'UNLOADING', 'orange', ['TO LOCATION (ITEM)', 'Remark'], list('unloading').map(v => [v.vno, esc(v.to + (v.item ? ' (' + v.item + ')' : '')), esc(v.remarks)]), true);
+    add(L, 'UNLOADING', 'orange', ['FROM - TO LOCATION (ITEM)', 'Remark'], list('unloading').map(v => [v.vno, esc((v.from || '') + ' - ' + (v.to || '') + (v.item ? ' (' + v.item + ')' : '')), esc(v.remarks)]), true);
     add(L, 'REPAIR', 'yellow', ['LOCATION', 'REASON'], list('repair').map(v => {
       const r = S.repairInfo[v.vno] || {};
       const d = String(r.date || '').match(/^(\d{4})-(\d\d)-(\d\d)/);
@@ -2449,8 +2452,9 @@
         (i === 0 ? '<td class="pf-hd">WT.</td>' : '<td></td>') + '</tr>';
     }
     return '<div class="page ' + orient + '" data-maxfs="18" data-name="' + esc(caller || 'All') + '"><div class="page-inner"><table class="pf">' +
-      // the sheet's widths (10.5 / 17.9 / 19.2 / 10.9 / 20.9 / 13.9 / 6.7 %), vehicle numbers and Current Location a little wider
-      '<colgroup><col style="width:12%"><col style="width:17.4%"><col style="width:16.6%"><col style="width:12%"><col style="width:19.4%"><col style="width:16%"><col style="width:6.6%"></colgroup>' +
+      // the sheet's widths (10.5 / 17.9 / 19.2 / 10.9 / 20.9 / 13.9 / 6.7 %), vehicle numbers a little wider and the 2nd
+      // column wider for Unloading's "From - To (Item)"
+      '<colgroup><col style="width:12%"><col style="width:20%"><col style="width:16%"><col style="width:12%"><col style="width:18.6%"><col style="width:15%"><col style="width:6.4%"></colgroup>' +
       '<tr class="pf-top"><td colspan="3">CALLER: ' + esc(String(caller || 'ALL').toUpperCase()) + '</td>' +   // A1 alone is too narrow on portrait
       '<td colspan="4">DATE: ' + dk.slice(8, 10) + '/' + dk.slice(5, 7) + '/' + dk.slice(0, 4) + ' | TIME: ' + time + (h < 13 ? ' | MORNING' : h >= 15 ? ' | EVENING' : '') + '</td></tr>' +
       body + '</table></div></div>';
