@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v106';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v107';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -2231,7 +2231,10 @@
       pages: [{ cats: ['loading'], title: 'L&R — Loading' }, { cats: ['running', 'empty'], title: 'L&R — Running & Empty Running' }],
       hint: 'Page 1: Loading · Page 2: Running + Empty Running — all callers (or the caller you choose), each on one page.' },
     rh: { name: 'R&H — Repair & Halted', cats: ['repair', 'halted', 'loadnd', 'emergency', 'other'], orient: 'portrait', cols: 2,
-      hint: 'Repair, Halted / No Driver, Load / No Driver, Emergency and Others on one page.' }
+      hint: 'Repair, Halted / No Driver, Load / No Driver, Emergency and Others on one page.' },
+    // 2Days: only the sheet's "2D R&H" / "2D U&N" / "2D L&R" tabs (all callers) — the website has no report of its own for it
+    d2: { name: '2Days', cats: [], orient: 'portrait', cols: 1, sheetOnly: true,
+      hint: 'Same as the sheet’s “2D R&H”, “2D U&N” and “2D L&R” tabs (read live from the sheet), one after the other — all callers.' }
   };
 
   function placeKey(v) {
@@ -2325,10 +2328,13 @@
     if (P.caller && !names.includes(P.caller)) P.caller = '';
     $('#repCaller').innerHTML = '<option value="">' + (rep.perCaller ? 'All callers (one page each)' : 'All callers') + '</option>' +
       names.map(n => '<option value="' + esc(n) + '"' + (P.caller === n ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+    $('#repCaller').disabled = !!rep.sheetOnly;   // 2Days: the sheet's tabs are for all callers
+    if (rep.sheetOnly) $('#repCaller').value = '';
     $('#repOrient').value = P.orient; $('#repCols').value = P.cols;
     $('#repHint').textContent = rep.hint;
     renderPsel();
     const area = $('#printArea');
+    if (rep.sheetOnly) { render2Days(area, PO); return; }
     if (!S.vehicles.length) { area.innerHTML = '<div class="empty"><b>No data yet</b>Waiting for the Calling Sheet…</div>'; return; }
 
     const all = S.vehicles.filter(v => v.cat !== 'sold');
@@ -2385,6 +2391,32 @@
     if (PO === 'auto' || P.cols === 'auto') {
       $('#repHint').textContent = rep.hint + ' Auto layout: ' + lay.o + ', ' + lay.c + ' column' + (lay.c > 1 ? 's' : '') + '.';
     }
+  }
+
+  /** 2Days: the sheet's "2D R&H", "2D U&N" and "2D L&R" tabs one after the other, each drawn as its kind is on the
+   *  website (R&H / U&N / L&R for all callers) — a part (.psec) per tab: its own text size, a new sheet of paper after
+   *  it, its own worksheet in Excel. A tab not read yet / unreadable is left out (the line above says which). */
+  function render2Days(area, PO) {
+    const reps = tabReps();
+    reps.forEach(r => loadTun(r));
+    tunStatus();
+    $('#repCols').disabled = true;
+    $('#clearProgBtn').hidden = true;
+    const o = PO === 'auto' ? 'portrait' : PO;
+    const secs = reps.filter(r => tabOf(r).grid).map(r => {
+      const sp = SHEET_PRINTS[r], g = tabOf(r).grid;
+      return '<div class="psec" data-sec="' + r + '" data-title="' + esc(sp.tab) + '"' + (sp.kind === 'lr' ? ' data-same="1"' : '') + '>' +
+        (sp.kind === 'un' ? tunPageHtml(g, o, sp.page) : sheetPagesHtml(r, g, o)) + '</div>';
+    });
+    if (!secs.length) {
+      const bad = reps.some(r => (tabOf(r).errs || []).length);
+      area.innerHTML = '<div class="empty"><b>' + (bad ? 'Could not read the sheet' : 'Reading the sheet…') + '</b>Its “2D R&amp;H”, “2D U&amp;N” and “2D L&amp;R” tabs.</div>';
+      return;
+    }
+    area.innerHTML = '<div class="pages">' + secs.join('') + '</div>';
+    $$('.psec', area).forEach(sec => { sec._tun = SHEET_PRINTS[sec.dataset.sec].kind === 'un' ? sec.innerHTML : null; });   // laid out by tunPaginate
+    setPageSize(o);
+    fitPages();
   }
 
   /* ---------------- Caller wise = the sheet's "printf" tab ----------------
@@ -2493,12 +2525,20 @@
   const SHEET_PRINTS = {
     un: { gid: () => CFG.TUN_GID, tab: 'T,U&N', own: 'U&N', test: /^\s*unloading\s*\(\d+\)/i },
     lr: { gid: () => CFG.TLR_GID, tab: 'T,L&R', own: 'L&R', test: /^\s*loading\s*\(\d+\)/i },
-    rh: { gid: () => CFG.RH_GID, tab: 'R&H', own: 'R&H', test: /^\s*repair\s*\(\d+\)/i }
+    rh: { gid: () => CFG.RH_GID, tab: 'R&H', own: 'R&H', test: /^\s*repair\s*\(\d+\)/i },
+    // 2Days (v107): the sheet's 2D tabs, drawn as their own kind (R&H / U&N / L&R); a block may be missing there
+    // (no vehicle in it), so only the date line is looked for
+    d2rh: { gid: () => CFG.D2_RH_GID, tab: '2D R&H', own: '2D R&H', kind: 'rh', page: '2D R&H', test: /^\s*date\s*:/i },
+    d2un: { gid: () => CFG.D2_UN_GID, tab: '2D U&N', own: '2D U&N', kind: 'un', page: '2D U&N', test: /^\s*date\s*:/i },
+    d2lr: { gid: () => CFG.D2_LR_GID, tab: '2D L&R', own: '2D L&R', kind: 'lr', page: '2D L&R', test: /^\s*date\s*:/i }
   };
+  const D2_TABS = ['d2rh', 'd2un', 'd2lr'];   // the 2Days print, in the sheet's order
   S.tabs = {};   // report → { grid, at, via, errs, busy } of its sheet tab
   const tabOf = rep => (S.tabs[rep] = S.tabs[rep] || { grid: null, at: 0 });
   /** the report on the Print tab now when it comes from a sheet tab (all callers), else '' */
   const tabRep = () => (S.view === 'print' && !S.print.caller && SHEET_PRINTS[S.print.rep] && SHEET_PRINTS[S.print.rep].gid() ? S.print.rep : '');
+  /** every sheet tab the Print tab shows now: one (U&N / L&R / R&H for all callers), the three 2D tabs (2Days), or none */
+  const tabReps = () => (S.view !== 'print' ? [] : S.print.rep === 'd2' ? D2_TABS.filter(r => SHEET_PRINTS[r].gid()) : tabRep() ? [tabRep()] : []);
   async function loadTun(rep) {
     const sp = SHEET_PRINTS[rep], t = tabOf(rep), gidv = sp && sp.gid();
     if (!gidv || t.busy || Date.now() - t.at < 60000) return;
@@ -2529,21 +2569,33 @@
     if (grid) {
       const changed = JSON.stringify(grid) !== JSON.stringify(t.grid);
       t.grid = grid; t.at = Date.now(); t.via = via; t.errs = [];
-      if (changed && tabRep() === rep) renderPrint(); else tunStatus();
+      if (changed && tabReps().includes(rep)) renderPrint(); else tunStatus();
     } else {
       t.errs = errs; t.at = Date.now() - 30000;   // try again in half a minute
-      if (tabRep() === rep) renderPrint();
+      if (tabReps().includes(rep)) renderPrint();
     }
   }
   /** the line over the print: read from the sheet's tab (and how), reading, or why it could not be read */
   function tunStatus() {
     const el = $('#tunStatus');
     if (!el) return;
-    const rep = tabRep();
-    el.hidden = !rep;
-    if (!rep) return;
-    const t = tabOf(rep), name = '“' + SHEET_PRINTS[rep].tab + '”';
+    const reps = tabReps();
+    el.hidden = !reps.length;
+    if (!reps.length) return;
     const again = ' <button type="button" class="link" data-tun-again>Read again</button>', ver = ' <small>· site ' + APP_VER + '</small>';
+    if (reps.length > 1) {   // 2Days: one line for its three tabs
+      const ts = reps.map(tabOf), q = r => '“' + SHEET_PRINTS[r].tab + '”';
+      const bad = reps.filter((r, i) => !ts[i].grid && ts[i].errs && ts[i].errs.length), wait = reps.filter((r, i) => !ts[i].grid && !bad.includes(r));
+      const read = ts.filter(t => t.grid);
+      el.className = 'tun-status' + (bad.length ? ' bad' : wait.length ? '' : ' ok');
+      el.innerHTML = (bad.length ? '⚠ The sheet’s ' + esc(bad.map(q).join(', ')) + ' could not be read on this computer (' +
+          esc(bad.map(r => tabOf(r).errs.join(' · ')).join(' · ')) + ')' + (read.length ? ' — the others are below.' : '.') + again
+        : wait.length ? '⏳ Reading the sheet’s ' + esc(wait.map(q).join(', ')) + ' tab' + (wait.length > 1 ? 's' : '') + '…'
+        : '✓ From the sheet’s ' + esc(reps.map(q).join(', ')) + ' tabs · read ' + clock(new Date(Math.min(...read.map(t => t.at)))) +
+          ' (via ' + esc([...new Set(read.map(t => t.via || 'file'))].join(' / ')) + ')' + again) + ver;
+      return;
+    }
+    const rep = reps[0], t = tabOf(rep), name = '“' + SHEET_PRINTS[rep].tab + '”';
     el.className = 'tun-status' + (t.grid ? ' ok' : t.errs && t.errs.length ? ' bad' : '');
     el.innerHTML = t.busy && !t.grid ? '⏳ Reading the sheet’s ' + esc(name) + ' tab…' + ver
       : t.grid ? '✓ From the sheet’s ' + esc(name) + ' tab · read ' + clock(new Date(t.at)) + ' (via ' + esc(t.via || 'file') + ')' + again + ver
@@ -2571,7 +2623,12 @@
    *  under the first) each as ONE list of 4 wide columns, LR_PER_PAGE vehicles a page at most — Loading 51 on goes on a
    *  page of its own under its name and headings again — so the text is big; every L&R page in one size (fitPages) */
   const LR_PER_PAGE = 50;
-  function lrPagesHtml(grid, orient) {
+  /** 2D L&R: Loading and Running one under the other in A–D (Loading · From Location · Duration · Remark /
+   *  Running · Route · Current Location · Loading Date(Days)) */
+  const D2_LR_W = [21, 36, 20, 23];
+  /** opt (2Days): { layout, w, page } instead of the T,L&R tab's own layout, widths and page names */
+  function lrPagesHtml(grid, orient, opt) {
+    opt = opt || {};
     const isHead = x => /\(\d+\+?\)\s*$/.test(x) && !/^\d+\./.test(x);
     const headCls = x => (/^repair/i.test(x) ? 'tun-rep' : /^emergency/i.test(x) ? 'tun-emg' : 'tun-cat');
     const isVeh = x => /^\d+\.\s*\S/.test(x), filled = r => r.some(Boolean);
@@ -2579,7 +2636,7 @@
     // the flowed list's widths: Loading · From Location · Duration · Remark / Running · Route · Current Location · Loading Date (Days)
     const W = { Loading: [24, 30, 15, 31], Running: [22, 37, 21, 20] };
     const out = [];
-    sheetLayout('lr', grid).forEach(pg => {
+    (opt.layout || sheetLayout('lr', grid)).forEach(pg => {
       const k = pg.sets[0][1] - pg.sets[0][0] + 1;
       const cell = (r, i) => String((grid[r] || [])[pg.from + i] == null ? '' : grid[r][pg.from + i]).trim();
       let rows = [];
@@ -2607,14 +2664,14 @@
         if (isVeh(r[0])) n++;
       });
       close();
-      const w = W[pg.name] && W[pg.name].length === k ? W[pg.name] : pg.w.slice(0, k), sum = w.reduce((a, b) => a + b, 0);
+      const w = opt.w || (W[pg.name] && W[pg.name].length === k ? W[pg.name] : pg.w.slice(0, k)), sum = w.reduce((a, b) => a + b, 0);
       pages.forEach((list, pi) => {
         const body = list.map(r => '<tr>' + r.map((x, i) => {
           if (isHead(r[0])) return '<td class="' + (i ? 'tun-hd' : headCls(x)) + '">' + esc(x) + '</td>';
           // a vehicle number ("52. CG08AU0411") and a date stay on one line (fitOne makes the text smaller for that)
           return /^\d+\.\s*\S+$|^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(x) ? '<td class="nw"><span>' + esc(x) + '</span></td>' : '<td>' + esc(x) + '</td>';
         }).join('') + '</tr>').join('');
-        out.push('<div class="page ' + orient + '" data-maxfs="19" data-top="19" data-name="' + esc('L&R All callers ' + pg.name + (pages.length > 1 ? ' (' + (pi + 1) + ')' : '')) + '">' +
+        out.push('<div class="page ' + orient + '" data-maxfs="19" data-top="19" data-name="' + esc((opt.page || 'L&R All callers ' + pg.name) + (pages.length > 1 ? ' (' + (pi + 1) + ')' : '')) + '">' +
           '<div class="page-inner"><table class="tun lr"><colgroup>' + w.map(x => '<col style="width:' + (x / sum * 100).toFixed(2) + '%">').join('') + '</colgroup>' +
           '<tr class="tun-top"><td colspan="' + k + '">' + esc(cell(0, 0) || String((grid[0] || [])[0] || '').trim()) + '</td></tr>' + body + '</table></div></div>');
       });
@@ -2622,10 +2679,16 @@
     return out.join('');
   }
   function sheetPagesHtml(rep, grid, orient) {
+    const sp = SHEET_PRINTS[rep] || {}, kind = sp.kind || rep;   // 2D R&H / 2D L&R: drawn as R&H / L&R
     if (rep === 'lr') return lrPagesHtml(grid, orient);
+    if (kind === 'lr') return lrPagesHtml(grid, orient, { layout: [{ from: 0, w: D2_LR_W, sets: [[0, 3]], name: '' }], w: D2_LR_W, page: sp.page });
     const isHead = x => /\(\d+\+?\)\s*$/.test(x) && !/^\d+\./.test(x);
     const headCls = x => (/^repair/i.test(x) ? 'tun-rep' : /^emergency/i.test(x) ? 'tun-emg' : 'tun-cat');
-    return sheetLayout(rep, grid).map(pg => {
+    // 2D R&H with nothing on its right side (E–G, Halted / No Driver …): only A–D, as that tab shows — the first
+    // column wide (the sheet's is too), so "Vehicle Under Repair at Office (7)" stays on one line
+    const right = grid.slice(1).some(r => [4, 5, 6].some(i => String(r[i] == null ? '' : r[i]).trim()));
+    const layout = kind === 'rh' && rep !== 'rh' && !right ? [{ from: 0, w: [36, 16, 20, 28], sets: [[0, 3]], name: '' }] : sheetLayout(kind, grid);
+    return layout.map(pg => {
       const n = pg.w.length, sum = pg.w.reduce((a, b) => a + b, 0);
       const cell = (r, i) => String((grid[r] || [])[pg.from + i] == null ? '' : grid[r][pg.from + i]).trim();
       let last = grid.length - 1;   // this page's last row with something in it
@@ -2644,6 +2707,12 @@
             for (let i = a + 1; i <= b; i++) span[i] = 0;
             return;
           }
+          // 2D R&H: "Vehicle Under Repair at Office (7)" (with its count) — bright yellow in its own cell, the rest of
+          // the row plain, as that tab shows it; its headings follow in blue
+          if (isHead(h) && /^vehicle\s*(number|no)\b/i.test(cell(r + 1, a)) && Array.from({ length: b - a }, (_, i) => cell(r, a + 1 + i)).every(x => !x)) {
+            cls[a] = 'tun-ofc';
+            return;
+          }
           if (/^vehicle\s*(number|no)\b/i.test(h) && r > 1) { for (let i = a; i <= b; i++) cls[i] = 'tun-hd'; return; }
           if (!isHead(h) && r !== 1) return;
           cls[a] = isHead(h) ? headCls(h) : 'tun-cat';
@@ -2654,7 +2723,7 @@
         rows.push('<tr>' + cls.map((c, i) => !span[i] ? '' : '<td' + (span[i] > 1 ? ' colspan="' + span[i] + '"' : '') + (c ? ' class="' + c + '"' : '') + '>' +
           (c === 'nw' ? '<span>' + esc(cell(r, i)) + '</span>' : esc(cell(r, i)).replace(/\n/g, '<br>')) + '</td>').join('') + '</tr>');
       }
-      return '<div class="page ' + orient + '" data-maxfs="17" data-name="' + esc(SHEET_PRINTS[rep].own + ' All callers' + (pg.name ? ' ' + pg.name : '')) + '"><div class="page-inner"><table class="tun"><colgroup>' +
+      return '<div class="page ' + orient + '" data-maxfs="17" data-name="' + esc((sp.page || sp.own + ' All callers') + (pg.name ? ' ' + pg.name : '')) + '"><div class="page-inner"><table class="tun"><colgroup>' +
         pg.w.map(w => '<col style="width:' + (w / sum * 100).toFixed(2) + '%">').join('') + '</colgroup>' + rows.join('') + '</table></div></div>';
     }).join('');
   }
@@ -2681,7 +2750,8 @@
   }
   /** U&N for all callers: one page — or, with more than 50 Unloading, two: page 1 Unloading 1–50, page 2 the rest
    *  of Unloading (its block name and headings again) and No Program under it, each page in a readable size */
-  function tunPageHtml(grid, orient) {
+  function tunPageHtml(grid, orient, page) {
+    page = page || 'U&N All callers';   // the pages' name (2Days: "2D U&N")
     grid = tunFlow(grid);
     const isHead = r => /\(\d+\)\s*$/.test(String(r[0] || '').trim()) && !/^\d+\./.test(String(r[0] || '').trim());
     const h = grid.findIndex(isHead);   // the first block: Unloading
@@ -2690,9 +2760,9 @@
       for (let i = h + 1; i < grid.length && !isHead(grid[i]); i++) {
         if (/^\d+\./.test(String(grid[i][0] || '').trim()) && ++n === 51) { cut = i; break; }
       }
-      if (cut > 0) return tunOnePage(grid.slice(0, cut), orient, 'U&N All callers') + tunOnePage([grid[0], grid[h]].concat(grid.slice(cut)), orient, 'U&N All callers (2)');
+      if (cut > 0) return tunOnePage(grid.slice(0, cut), orient, page) + tunOnePage([grid[0], grid[h]].concat(grid.slice(cut)), orient, page + ' (2)');
     }
-    return tunOnePage(grid, orient, 'U&N All callers');
+    return tunOnePage(grid, orient, page);
   }
   /** U&N for all callers in a readable size: never under 11px — what does not fit goes on to the next page (the date
    *  line and the block's headings again) — and every page in ONE size, the biggest (up to 15px) for that many pages
@@ -2745,7 +2815,7 @@
         while (ntb.rows.length > 1) ntb.deleteRow(1);   // keep the date line
         if (!isHead(moved[0]) && head) ntb.appendChild(head.cloneNode(true));
         moved.forEach(r => ntb.appendChild(r));
-        next.dataset.name = 'U&N All callers (' + (i + 2) + ')';
+        next.dataset.name = String(pages[0].dataset.name || 'U&N All callers').replace(/\s*\(\d+\)$/, '') + ' (' + (i + 2) + ')';   // 2Days: "2D U&N (2)"
         pg.after(next);
         pages.push(next);
       }
@@ -2759,7 +2829,7 @@
     // 21.38 / 36.5 / 17.63 / 17.63 / 13.88 / 28.63 / 16.38 (v106: From - To Location wide enough for one line,
     // e.g. "SHREE CEMENT - CHANDRAPUR (1)") with Next Load wider (the website's programs go there; in
     // No Program it is the 3rd column: 16 keeps "2) GUNJEWAHI" on one line), Aproved and Duration narrower
-    const W = [19, 35.5, 16, 22, 9, 23, 10.5];
+    const W = [19, 38, 15, 20.5, 11, 21, 12];   // v107: From - To wider again (29-letter places on one line at ~12.5px), Aproved / Duration wide enough for their heading
     const cols =Math.min(Math.max(...grid.map(r => { let k = r.length; while (k && !String(r[k - 1] || '').trim()) k--; return k; })), 10) || W.length;
     const widths = Array.from({ length: cols }, (_, i) => W[i] || 16), sum = widths.reduce((a, b) => a + b, 0);
     let heads = [], blocks = 0, blank = true;
@@ -2782,7 +2852,8 @@
         let x = esc(c(i));
         if (vno && !c(i) && next) x = progCell(S.byVno[vno] || { vno: vno });   // the website's program where the sheet has none
         if (vno && !c(i) && broker && p) x = twoLines(p.broker || '');
-        tds += '<td' + (vno && (next || broker) ? ' class="prog" data-edit="' + esc(vno) + '"' : '') + '>' + x + '</td>';
+        // the vehicle number ("1. CG08AW7711") on one line (tunLay then picks a size at which it fits)
+        tds += '<td' + (vno && (next || broker) ? ' class="prog" data-edit="' + esc(vno) + '"' : vno && !i ? ' class="nw"' : '') + '>' + x + '</td>';
       }
       return '<tr>' + tds + '</tr>';
     }).join('');
@@ -2862,7 +2933,7 @@
     $$('.out-btns .btn').forEach(b => { b.disabled = true; });
     try {
       loadPrintFont();
-      const rep = { caller: 'Caller-wise', un: 'U-N', lr: 'L-R', rh: 'R-H' }[S.print.rep] || 'Print';
+      const rep = { caller: 'Caller-wise', un: 'U-N', lr: 'L-R', rh: 'R-H', d2: '2Days' }[S.print.rep] || 'Print';
       const d = S.dataDate || todayKey(), date = d.slice(8, 10) + '-' + d.slice(5, 7) + '-' + d.slice(0, 4);
       const imgs = await pageImages((i, n) => { label.textContent = n > 1 ? i + '/' + n : '…'; });
       if (kind === 'jpg') {
@@ -2897,7 +2968,7 @@
   /* ---------------- Excel: the print as it is laid out on the screen — each cell's text, colour, bold, size, border,
    * the merged cells, column widths and row heights — read from the pages. "All → Excel": Caller wise (a sheet per
    * caller), U&N, L&R and R&H of all callers in one file. A4, one page wide when printed from Excel. ---------------- */
-  const XL_NAME = { caller: 'Caller wise', un: 'U&N', lr: 'L&R', rh: 'R&H' };
+  const XL_NAME = { caller: 'Caller wise', un: 'U&N', lr: 'L&R', rh: 'R&H', d2: '2Days' };
   const argb = c => {
     const m = String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
     if (!m || (m[4] != null && +m[4] < 0.05)) return '';
@@ -2974,6 +3045,10 @@
         if (i < pgs.length - 1) ws.getRow(at - 1).addPageBreak();
       });
     };
+    if (rep === 'd2') {   // 2Days: a worksheet per sheet tab — "2D R&H", "2D U&N", "2D L&R"
+      $$('#printArea .psec').forEach(sec => { const pgs = $$('.page', sec); if (pgs.length) sheet(sec.dataset.title || name, pgs); });
+      return;
+    }
     if ((REPORTS[rep] || {}).perCaller) pages.forEach(pg => sheet((all ? 'CW ' : '') + (pg.dataset.name || name), [pg]));
     else sheet(name + (!all && S.print.caller ? ' ' + S.print.caller : ''), pages);
   }
@@ -3078,13 +3153,17 @@
     const pagesEl = $('#printArea .pages');
     if (!pagesEl) return;
     unscalePreview(pagesEl);
-    tunPaginate(pagesEl);
-    const pages = $$('.page', pagesEl);
-    if (pagesEl.dataset.same) pages.forEach(p => { if (p.dataset.top) p.dataset.maxfs = p.dataset.top; });
-    const sizes = pages.map(fitOne);
+    const parts = [pagesEl].concat($$('.psec', pagesEl));   // 2Days: a part per sheet tab, each laid out on its own
+    parts.forEach(el => tunPaginate(el));
+    const same = parts.filter(el => el.dataset.same).map(el => $$('.page', el));
+    same.forEach(ps => ps.forEach(p => { if (p.dataset.top) p.dataset.maxfs = p.dataset.top; }));
+    const pages = $$('.page', pagesEl), size = new Map();
+    pages.forEach(p => size.set(p, fitOne(p)));
     // L&R: every page in the size the fullest page can have (not 13px on one page and 19px on the next)
-    const least = Math.min(...sizes.filter(Boolean));
-    if (pagesEl.dataset.same && isFinite(least)) pages.forEach((p, i) => { if (sizes[i] !== least) { p.dataset.maxfs = least; fitOne(p); } });
+    same.forEach(ps => {
+      const least = Math.min(...ps.map(p => size.get(p)).filter(Boolean));
+      if (isFinite(least)) ps.forEach(p => { if (size.get(p) !== least) { p.dataset.maxfs = least; fitOne(p); } });
+    });
     scalePreview();
   }
   /** returns the font size used, or 0 when even the smallest text does not fit (page then runs onto a 2nd sheet) */
@@ -3126,7 +3205,7 @@
     const area = $('#printArea'), pagesEl = $('.pages', area);
     if (!pagesEl || !pagesEl.firstElementChild) return;
     unscalePreview(pagesEl);
-    const first = pagesEl.firstElementChild, pw = first.offsetWidth, ph = first.offsetHeight, avail = area.clientWidth - 4;
+    const first = $('.page', pagesEl) || pagesEl.firstElementChild, pw = first.offsetWidth, ph = first.offsetHeight, avail = area.clientWidth - 4;   // (2Days: the pages are inside parts)
     if (!pw || avail <= 0) return;
     let s = Math.min(1, avail / pw);
     if (S.print.orient === 'fit') {
@@ -5625,7 +5704,7 @@
       renderPsel();
       if (S.pselLoc) setTimeout(() => { const p = $('#bulkFrom1'); if (p && !IS_PHONE) p.focus(); }, 50);   // straight to writing the program (a phone keeps its keyboard down)
     });
-    $('#tunStatus').addEventListener('click', e => { const rep = tabRep(); if (rep && e.target.closest('[data-tun-again]')) { tabOf(rep).at = 0; loadTun(rep); } });   // the sheet's tab again, now
+    $('#tunStatus').addEventListener('click', e => { const reps = tabReps(); if (reps.length && e.target.closest('[data-tun-again]')) reps.forEach(r => { tabOf(r).at = 0; loadTun(r); }); });   // the sheet's tab(s) again, now
     $('#repCaller').addEventListener('change', e => { S.print.caller = e.target.value; savePrint(); renderPrint(); });
     $('#repOrient').addEventListener('change', e => { S.print.orient = e.target.value; savePrint(); renderPrint(); });
     $('#repCols').addEventListener('change', e => { S.print.cols = e.target.value; savePrint(); renderPrint(); });

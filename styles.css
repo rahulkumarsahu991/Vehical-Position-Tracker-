@@ -1391,6 +1391,7 @@ table.tun .tun-hd { background: #2d77b7; color: #fff; }
 table.tun .tun-rep { background: #fcc202; font-weight: 700; }
 table.tun .tun-emg { background: #1f395f; color: #fff; font-weight: 700; }
 table.tun .tun-title { font-size: 1.08em; }   /* R&H "Vehicle Under Repair at Office": a title across Vehicle → Reason */
+table.tun .tun-ofc { background: #ffff00; font-weight: 700; }   /* 2D R&H "Vehicle Under Repair at Office (7)": bright yellow, its own cell only */
 table.tun .ok { color: #15803d; font-weight: 700; }
 table.tun .prog { cursor: pointer; }
 .pfoot { margin-top: auto; font-size: calc(var(--fs) * .85); color: #666; display: flex; justify-content: space-between; border-top: .25mm solid #ccc; padding-top: 1mm; }
@@ -1541,6 +1542,7 @@ table.tun .prog { cursor: pointer; }
   .pages { zoom: 1 !important; transform: none !important; width: auto !important; margin: 0 !important; }
   .page { margin: 0; box-shadow: none; break-after: page; }
   .page:last-child { break-after: auto; }
+  .psec:not(:last-child) > .page:last-child { break-after: page; }   /* 2Days: a new sheet after each tab's pages */
 }
 
 /* ---------------- map (OpenStreetMap): Route and Hub Analyzer on a real map ---------------- */

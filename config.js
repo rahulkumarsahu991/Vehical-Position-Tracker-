@@ -28,6 +28,10 @@ window.VPT_CONFIG = {
   TUN_GID: "482471806",     // "T,U&N" tab: the U&N print for All callers is this tab, as the sheet shows it
   TLR_GID: "872282533",     // "T,L&R" tab: the L&R print for All callers (page 1 Loading, page 2 Running + Empty Running)
   RH_GID: "853440745",      // "R&H" tab: the R&H print for All callers
+  // "2Days" print (v107): the sheet's "2D R&H", "2D U&N" and "2D L&R" tabs, one after the other, as the sheet shows them
+  D2_RH_GID: "466345283",   // "2D R&H" tab
+  D2_UN_GID: "849036597",   // "2D U&N" tab
+  D2_LR_GID: "859390603",   // "2D L&R" tab
 
   // "Pending calls" button: caller-wise calls from the Dashboard tab of the (new) Fleet sheet — its published CSV first
   CALLS_PUB_CSV: "https://docs.google.com/spreadsheets/d/e/2PACX-1vRJU8dbfeCb4mF_--EAIhxkzp7ar8WfPDhGuk3HN_jhTiIE21GxLvJl9UIt1kC0rCyr2JANQKuJeczv/pub?gid=1316490922&single=true&output=csv",
