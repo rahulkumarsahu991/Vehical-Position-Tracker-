@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v107';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v108';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -3508,6 +3508,7 @@
     if (soon) popTimer = setTimeout(go, 220); else go();
   }
   function renderRoutes() {
+    warmMap();
     const key = [S.ver, S.f.caller, S.rq, S.rcat, S.vehicles.length].join('|');
     if (key === S.routeKey) { if (S.rmode === 'map' && MAPS.routeMap) MAPS.routeMap.map.invalidateSize(); return; }
     S.routeKey = key;
@@ -3540,7 +3541,21 @@
   const HUB_COL = { load: { in: '#0e9fb8', out: '#16a34a' }, unload: { in: '#16a34a', out: '#0e9fb8' } };
   /** the sheet spells some places several ways (VIZIANAGRAM / VIZIANAGARAM / VIZIANGARAM):
    *  places whose letters differ only in vowels count as one, shown with the spelling used most */
-  const spellKey = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/[AEIOU]/g, '');
+  const spellBare = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const spellLoose = s => spellBare(s).replace(/[AEIOU]/g, '');   // for search as you type only
+  // a short name keeps its vowels (doubled letters still count once): PAUNI is not PUNE, PUNE / PUUNE are the same
+  const spellKey = s => { const a = spellBare(s), k = a.replace(/[AEIOU]/g, ''); return !k || k.length >= 3 ? k : a.replace(/(.)\1+/g, '$1'); };
+  /** how many letters must change to turn a into b (all of them vowels when both have the same spellKey) */
+  function editDist(a, b) {
+    if (a === b) return 0;
+    let prev = Array.from({ length: b.length + 1 }, (x, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[b.length];
+  }
   function hubGroups(list, key) {
     const m = {}, spell = {};
     list.forEach(x => {
@@ -3734,6 +3749,7 @@
     svg.innerHTML = defs + lines(true) + lines(false);
   }
   function renderHub() {
+    warmMap();
     const body = $('#hubBody'), narrow = body.clientWidth < 760;
     const key = [S.ver, S.hmode, S.hub, S.vehicles.length, narrow, JSON.stringify(S.hubAll)].join('|');
     if (key === S.hubKey) { drawHubLinks(); if (S.hview === 'map' && MAPS.hubMap) MAPS.hubMap.map.invalidateSize(); return; }
@@ -3766,13 +3782,23 @@
    *  looked up once on OpenStreetMap (one name a second at most) and remembered in this browser.
    * ===================================================================== */
   const PLACES = window.VPT_PLACES || {};
-  const placeIdx = {};   // spellKey → [lat, lng]: "KESKAL" / "KESKAAL" find the same point
   const placeAlts = {};  // spellKey → every different point under it: SELUR (Gadchiroli) and SALUR (Andhra) are both "SLR"
+  const placeNms = {};   // spellKey → [[letters, point], …] — to check a spelling is really close
   Object.keys(PLACES).forEach(k => {
     const s = spellKey(k), p = PLACES[k], l = placeAlts[s] = placeAlts[s] || [];
-    placeIdx[s] = p;
+    (placeNms[s] = placeNms[s] || []).push([spellBare(k), p]);
     if (!l.some(q => q.join() === p.join())) l.push(p);
   });
+  /** a known place spelled a little differently (at most 2 vowels): KESKAAL → KESKAL, VIZIANGARAM → VIZIANAGARAM.
+   *  More than that is another place, looked up by itself (KARADA is not KURUD) */
+  function nearSpell(name) {
+    const l = placeNms[spellKey(name)];
+    if (!l) return null;
+    const b = spellBare(name);
+    let best = null, bd = 3;
+    l.forEach(([n, p]) => { const d = editDist(n, b); if (d < bd) { bd = d; best = p; } });
+    return best;
+  }
   const GEO_KEY = 'vpt_geo_v1';
   const geoMem = store.get(GEO_KEY, {});
   Object.keys(geoMem).forEach(n => { if (!geoMem[n].ll && Date.now() - geoMem[n].t > 14 * 864e5) delete geoMem[n]; }); // ask again after two weeks
@@ -3781,7 +3807,8 @@
     const n = up(name), k = spellKey(n);
     if (!k || n === '—') return null;
     if (PLACES[n]) return PLACES[n];
-    if (placeIdx[k]) return placeIdx[k];
+    const near = nearSpell(n);
+    if (near) return near;
     const made = madePlace(n, k);   // a new place set in Route Finder (here, or the end of a saved drawn road)
     if (made) return made;
     if (geoMem[n]) return geoMem[n].ll;
@@ -3789,8 +3816,8 @@
     const w = n.split(/[^A-Z0-9]+/).filter(Boolean);
     for (let len = Math.min(3, w.length); len >= 1; len--) {
       for (let i = 0; i + len <= w.length; i++) {
-        const sk = spellKey(w.slice(i, i + len).join(''));
-        if (sk.length >= 3 && placeIdx[sk]) return placeIdx[sk];
+        const part = w.slice(i, i + len).join(''), hit = spellLoose(part).length >= 3 && nearSpell(part);
+        if (hit) return hit;
       }
     }
     if (!loose) geoAsk(n);
@@ -3836,8 +3863,9 @@
         const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=in&viewbox=75.5,24,89,15.5&bounded=1&q=' + encodeURIComponent(n));
         const j = r.ok ? await r.json() : null;
         if (j) {
-          // many villages share a name: take the one nearest the middle of the fleet's area (Raipur side)
-          const far = x => Math.hypot(x.lat - 20.8, x.lon - 81);
+          // many villages share a name: take the one nearest the middle of the fleet's area (Raipur side) —
+          // a town / city counts ~150 km nearer than a village of the same name (TUMSAR = the town, not a village near Gondia)
+          const far = x => Math.hypot(x.lat - 20.8, x.lon - 81) - (/^(city|town|municipality)$/.test(x.addresstype) ? 1.4 : 0);
           const hit = j.filter(x => GEO_KINDS.includes(x.addresstype)).sort((a, b) => far(a) - far(b))[0];
           geoMem[n] = { ll: hit ? [+(+hit.lat).toFixed(4), +(+hit.lon).toFixed(4)] : null, t: Date.now() };
           store.set(GEO_KEY, geoMem);
@@ -4062,9 +4090,99 @@
     if (!webgl) return (glLib = Promise.resolve(false));
     const npm = 'https://cdn.jsdelivr.net/npm/';
     addCss(npm + 'maplibre-gl@5.22.0/dist/maplibre-gl.css');
-    glLib = addJs(npm + 'maplibre-gl@5.22.0/dist/maplibre-gl.js').then(() => addJs(npm + '@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js'))
-      .then(() => !!window.L.maplibreGL).catch(() => false);
+    // MapLibre comes at the same time as Leaflet (it does not need it); only the bridge waits for both
+    glLib = Promise.all([addJs(npm + 'maplibre-gl@5.22.0/dist/maplibre-gl.js'), loadLeaflet()])
+      .then(() => addJs(npm + '@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js'))
+      .then(() => { mapProtocol(window.maplibregl); return !!window.L.maplibreGL; }).catch(() => false);
     return glLib;
+  }
+  /** start fetching the map's code and look while the page is open on Route / Hub Analyzer (the Map button then opens at once) */
+  let mapWarm = false;
+  function warmMap() {
+    if (mapWarm) return;
+    mapWarm = true;
+    const go = () => { loadGL(); mapStyle(true); };
+    if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 2500 }); else setTimeout(go, 800);
+  }
+
+  /* ---- the map's own copy: OpenFreeMap's server answers slowly in India (~35 KB/s in a browser, a whole map took
+   *  20–60 s), so the clean map of the fleet's area (zoom 3–8 = the whole map down to district level, India 72–90° E,
+   *  14–27° N), its relief, road-sign pictures and letters come with the site (map/ — same fast place as the site).
+   *  Closer in (or far away) the tiles still come from OpenFreeMap, and each is kept in this browser
+   *  (Cache Storage, without the weekly version in its name — so it opens at once the next time, even after an update). */
+  const SITE = location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '');
+  const OFM = 'https://tiles.openfreemap.org/';
+  const MAP_VER = '20261214_190122_pt';   // the OpenFreeMap week the tiles in map/t were copied from
+  const MAP_HERE = { W: 72, E: 90, N: 27, S: 14, t: [3, 8], ne: [0, 6] };
+  const MAP_FONTS = /^Noto Sans (Regular|Bold|Italic)$/, MAP_RANGES = /^(0-255|256-511|8192-8447)$/;
+  const CAN_GUNZIP = typeof DecompressionStream === 'function';
+  const tileXY = (lon, lat, z) => {
+    const n = 2 ** z, r = lat * Math.PI / 180;
+    return [Math.floor((lon + 180) / 360 * n), Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n)];
+  };
+  /** is this tile in map/ ? (kind 't' = the map, 'ne' = the relief) */
+  function mapHere(kind, z, x, y) {
+    const zz = MAP_HERE[kind];
+    if (z < zz[0] || z > zz[1] || (kind === 't' && !CAN_GUNZIP)) return false;
+    const a = tileXY(MAP_HERE.W, MAP_HERE.N, z), b = tileXY(MAP_HERE.E, MAP_HERE.S, z);
+    return x >= a[0] && x <= b[0] && y >= a[1] && y <= b[1];
+  }
+  const gunzip = buf => new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  async function localBytes(path, signal) {
+    const r = await fetch(SITE + 'map/' + path, { signal });
+    if (!r.ok) throw new Error(path);
+    const b = await r.arrayBuffer(), h = new Uint8Array(b, 0, Math.min(2, b.byteLength));
+    return h[0] === 0x1f && h[1] === 0x8b ? gunzip(b) : b;   // the map tiles are kept gzipped (half the size)
+  }
+  let ofmTiles = null;
+  /** OpenFreeMap's tile address of this week (it changes with every weekly update) — asked once a day */
+  function ofmTemplate() {
+    if (ofmTiles) return ofmTiles;
+    const had = store.get('vpt_ofm_tiles', null), last = had ? had.u : OFM + 'planet/' + MAP_VER + '/{z}/{x}/{y}.pbf';
+    if (had && Date.now() - had.t < 864e5) return (ofmTiles = Promise.resolve(had.u));
+    return (ofmTiles = fetchWithTimeout(OFM + 'planet', {}, 15000).then(r => r.json())
+      .then(j => { const u = j.tiles[0]; store.set('vpt_ofm_tiles', { u: u, t: Date.now() }); return u; }).catch(() => last));
+  }
+  let tileBox = null, tilePuts = 0;
+  const openTileBox = () => tileBox || (tileBox = (window.caches ? caches.open('vpt-map-ofm') : Promise.reject(new Error('no cache'))).catch(() => null));
+  /** a file from OpenFreeMap, kept in this browser under a name without the week (the newest 900 are kept) */
+  async function remoteBytes(key, url, signal) {
+    const box = await openTileBox();
+    if (box) { const hit = await box.match(key).catch(() => null); if (hit) return hit.arrayBuffer(); }
+    const r = await fetch(url, { signal });
+    if (!r.ok) throw new Error(url);
+    const b = await r.arrayBuffer();
+    if (box) {
+      box.put(key, new Response(b.slice(0))).catch(() => {});
+      if (++tilePuts % 60 === 0) box.keys().then(ks => Promise.all(ks.slice(0, Math.max(0, ks.length - 900)).map(k => box.delete(k)))).catch(() => {});
+    }
+    return b;
+  }
+  /** vpt://t/z/x/y (map), vpt://ne/z/x/y (relief), vpt://fonts/<font>/<range> (letters): from map/ when it is there */
+  function mapProtocol(gl) {
+    if (!gl || gl._vpt) return;
+    gl._vpt = true;
+    gl.addProtocol('vpt', async (params, ctl) => {
+      const u = params.url.replace(/^vpt:\/\//, ''), signal = ctl && ctl.signal;
+      let m = /^(t|ne)\/(\d+)\/(\d+)\/(\d+)/.exec(u);
+      if (m) {
+        const kind = m[1], z = +m[2], x = +m[3], y = +m[4], zxy = z + '/' + x + '/' + y;
+        if (mapHere(kind, z, x, y)) {
+          try { return { data: await localBytes(kind + '/' + zxy + (kind === 't' ? '.pbf' : '.jpg'), signal) }; } catch (e) { if (signal && signal.aborted) throw e; }
+        }
+        const url = kind === 't' ? (await ofmTemplate()).replace('{z}', z).replace('{x}', x).replace('{y}', y) : OFM + 'natural_earth/ne2sr/' + zxy + '.png';
+        return { data: await remoteBytes(OFM + 'keep/' + kind + '/' + zxy, url, signal) };
+      }
+      m = /^fonts\/([^/]+)\/(\d+-\d+)/.exec(u);
+      if (m) {
+        const font = decodeURIComponent(m[1]).split(',')[0].trim(), range = m[2];
+        if (MAP_FONTS.test(font) && MAP_RANGES.test(range)) {
+          try { return { data: await localBytes('fonts/' + font.replace(/ /g, '-') + '/' + range + '.pbf', signal) }; } catch (e) { if (signal && signal.aborted) throw e; }
+        }
+        return { data: await remoteBytes(OFM + 'keep/fonts/' + encodeURIComponent(font) + '/' + range, OFM + 'fonts/' + encodeURIComponent(font) + '/' + range + '.pbf', signal) };
+      }
+      throw new Error('vpt: ' + u);
+    });
   }
   /** the map underneath: OpenFreeMap's clean map (free, no key, no limits, commercial use allowed), drawn by MapLibre.
    *  On phones it draws at most 2× sharp (3× phones would do 2.25× the work for no visible gain).
@@ -4097,13 +4215,32 @@
     label_state: { 'text-color': '#8b7fae' }
   };
   const FLEET_DROP = /^(building-3d|poi_r\d+|poi_transit|road_one_way_arrow)/;
-  let fleetStyle = null;
-  const colourStyle = () => fleetStyle || (fleetStyle = fetch('https://tiles.openfreemap.org/styles/liberty').then(r => r.json()).then(st => {
-    st.layers = st.layers.filter(l => !FLEET_DROP.test(l.id));
-    st.layers.forEach(l => { if (FLEET_COLOURS[l.id]) l.paint = Object.assign(l.paint || {}, FLEET_COLOURS[l.id]); });
-    return st;
-  }).catch(() => 'liberty'));
-  // style: 'liberty' (full colour, every road — drawing roads), or a style made above (an object)
+  // place names in English letters only (the Hindi / Odia / Telugu line under them came out broken and needed big font files)
+  const LATIN_NAME = ['coalesce', ['get', 'name:latin'], ['get', 'name:en'], ['get', 'name']];
+  const mapStyles = {};
+  /** OpenFreeMap's "liberty" look from map/style.json, reading its tiles / relief / letters / road signs through the
+   *  site's own copy (vpt://, see mapProtocol). colour: the fleet maps' Google-like colours (FLEET_COLOURS).
+   *  If map/ cannot be read: OpenFreeMap's own style, as before */
+  function mapStyle(colour) {
+    const k = colour ? 'colour' : 'plain';
+    if (mapStyles[k]) return mapStyles[k];
+    const fix = st => {
+      if (colour) {
+        st.layers = st.layers.filter(l => !FLEET_DROP.test(l.id));
+        st.layers.forEach(l => { if (FLEET_COLOURS[l.id]) l.paint = Object.assign(l.paint || {}, FLEET_COLOURS[l.id]); });
+      }
+      return st;
+    };
+    return (mapStyles[k] = fetch(SITE + 'map/style.json').then(r => { if (!r.ok) throw new Error('style'); return r.json(); }).then(st => {
+      st.sources.openmaptiles = { type: 'vector', tiles: ['vpt://t/{z}/{x}/{y}'], minzoom: 0, maxzoom: 14 };
+      if (st.sources.ne2_shaded) st.sources.ne2_shaded.tiles = ['vpt://ne/{z}/{x}/{y}'];
+      st.glyphs = 'vpt://fonts/{fontstack}/{range}';
+      st.sprite = SITE + 'map/sprite/ofm';
+      st.layers.forEach(l => { const tf = l.layout && l.layout['text-field']; if (tf && JSON.stringify(tf).includes('name:nonlatin')) l.layout['text-field'] = LATIN_NAME; });
+      return fix(st);
+    }).catch(() => fetch(OFM + 'styles/liberty').then(r => r.json()).then(fix).catch(() => 'liberty')));
+  }
+  // style: a style made above (an object), or the name of one of OpenFreeMap's own
   const cleanMap = (L, style) => L.maplibreGL({ style: typeof style === 'object' ? style : 'https://tiles.openfreemap.org/styles/' + (style || 'liberty'), pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     padding: IS_PHONE ? 0.08 : 0.15, fadeDuration: IS_PHONE ? 0 : 300,
     attribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> ' + OSM_DATA });
@@ -4113,12 +4250,12 @@
   function addBaseMap(L, map, style) {
     const el = map.getContainer(), done = () => el.classList.remove('mp-busy');
     el.classList.add('mp-busy');
-    Promise.all([loadGL(), style === 'colour' ? colourStyle() : style]).then(([ok, st]) => {
+    Promise.all([loadGL(), mapStyle(style === 'colour')]).then(([ok, st]) => {
       const base = (ok ? cleanMap(L, st) : plainMap(L)).addTo(map);
       const gm = ok && base.getMaplibreMap && base.getMaplibreMap();
       if (!gm) return done();
       gm.once('idle', done);
-      setTimeout(done, 20000);
+      setTimeout(done, 8000);
       // the bridge resizes its box when the map changes size (full screen, turning the phone) but not the drawing in it
       map.on('resize', () => setTimeout(() => {
         if (!map.hasLayer(base)) return;
@@ -4154,8 +4291,8 @@
   const MAPS = {};
   /** the map in #id (made once): the clean map underneath, layers for lines, places and trucks */
   async function mapFor(id, plain) {   // plain: no Trucks / Route lines switch (the Route Finder's drawing map)
+    loadGL(); mapStyle(!plain);   // the clean map's code and look come at the same time as Leaflet
     const L = await loadLeaflet();
-    loadGL();   // start fetching the clean map's code at once
     let m = MAPS[id];
     if (!m) {
       const el = $('#' + id);
@@ -4357,7 +4494,7 @@
     const nl = Object.keys(lost).map(k => esc(k) + ' (' + lost[k].length + ')');
     const ps = [...new Set(places)].filter(p => !lost[p]).map(esc);
     const auto = [...new Set(vs.flatMap(v => [v.cur, v.from, v.to]).map(up))]
-      .filter(n => n && geoMem[n] && geoMem[n].ll && !PLACES[n] && !placeIdx[spellKey(n)]).map(esc);
+      .filter(n => n && geoMem[n] && geoMem[n].ll && !PLACES[n] && !nearSpell(n)).map(esc);
     el.innerHTML = (key ? mapKey(key) : '') + '<b>Map:</b> trucks stand at their current location from the Calling Sheet (town, not GPS). ' +
       (nl.length ? '<br><b>Not on the map</b> — place not known: ' + nl.join(', ') + '.' : '') +
       (ps.length ? '<br><b>Route place not found:</b> ' + ps.join(', ') + '.' : '') +
@@ -4966,11 +5103,11 @@
   }
   function pickClose() { const ov = $('#pickOverlay'); ov.classList.remove('show'); ov.hidden = true; pickKind = ''; }
   function pickList() {
-    const q = $('#pickQ').value.trim(), uq = up(q), sq = spellKey(q);
+    const q = $('#pickQ').value.trim(), uq = up(q), sq = spellKey(q), sl = spellLoose(q);
     const all = drawPlaces(pickKind === 'to' ? 'to' : 'from'), routes = drawRoutes();
     const sheet = new Set(routes.map(r => spellKey(pickKind === 'to' ? r.to : r.from)));
     const made = new Set(Object.keys(myPlaces).concat(S.drawn.flatMap(d => [up(d.from), up(d.to)])).map(spellKey));
-    const hit = p => !q || up(p).includes(uq) || (sq.length >= 2 && spellKey(p).startsWith(sq));   // KESKAL / KESHKAL alike, not RAIPUR in CHANDRAPUR
+    const hit = p => !q || up(p).includes(uq) || (sl.length >= 2 && spellLoose(p).startsWith(sl));   // KESKAL / KESHKAL alike, not RAIPUR in CHANDRAPUR
     const list = all.filter(hit).slice(0, q ? 80 : 400);
     const row = p => '<button type="button" class="pk-row" data-pk-name="' + esc(p) + '">' + ICO.pin + '<span>' + esc(p) + '</span></button>';
     const group = (title, l) => l.length ? '<div class="pk-g">' + esc(title) + '</div>' + l.map(row).join('') : '';

@@ -6,7 +6,8 @@
  * the network answers quickly, and the saved copy is refreshed every time.
  * Google Sheet / Apps Script data is never cached here — always live.
  * ===================================================================== */
-const CACHE = 'vpt-v107';
+const CACHE = 'vpt-v108';
+const MAP_CACHE = 'vpt-map-v1';   // map/ (the map's own tiles, letters, road signs): never change, kept across versions
 const FILES = ['./', './index.html', './styles.css', './app.js', './config.js', './places.js', './roads.js', './tolls.js', './logo.webp', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const FAST_MS = 1500; // wait this long for the network before using the saved copy
 
@@ -16,7 +17,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k !== CACHE && /^vpt-v\d/.test(k)).map(k => caches.delete(k))))   // the map's caches stay
     .then(() => self.clients.claim()));
 });
 
@@ -24,6 +25,10 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return; // sheet, script, fonts: straight to the network
+  if (url.pathname.includes('/map/')) {   // the map's own files: from the phone when it has them, else fetched once and kept
+    e.respondWith(caches.open(MAP_CACHE).then(c => c.match(req).then(hit => hit || fetch(req).then(res => { if (res.ok) c.put(req, res.clone()); return res; }))));
+    return;
+  }
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const cached = await cache.match(req, { ignoreSearch: true });
