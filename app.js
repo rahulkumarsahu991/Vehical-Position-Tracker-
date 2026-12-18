@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v108';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v109';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -4346,11 +4346,14 @@
     const ll = PLACES.OFFICE;
     if (!ll) return null;
     const mk = L.marker(ll, { zIndexOffset: -1000, riseOnHover: true, keyboard: false,   // under the trucks' pills / cards, over the route ends
-      icon: L.divIcon({ className: 'mk', iconSize: null, html: '<div class="mk-in mk-office" title="Daman Mandeep Roadlines"><i>🏢</i><b>OFFICE</b><span></span></div>' }) });
+      // a small photo of the office building over the OFFICE tag; tapped: the photo bigger, then the vehicles there now
+      icon: L.divIcon({ className: 'mk', iconSize: null, html: '<div class="mk-in mk-office" title="Daman Group office">' +
+        '<img class="mk-ophoto" src="map/office-thumb.jpg" alt="Daman Group office" width="176" height="71" decoding="async">' +
+        '<div class="mk-orow"><i>🏢</i><b>OFFICE</b><span></span></div></div>' }) });
     mk.bindPopup(() => {
-      const vs = officeVs();
-      return vs.length ? mapPopup('OFFICE', vs, 'Daman Mandeep Roadlines · here now')
-        : '<div class="mp-h">' + ICO.pin + '<b>OFFICE</b><span>Daman Mandeep Roadlines</span></div><div class="mp-tip">No vehicle at the office now</div>';
+      const vs = officeVs(), photo = '<img class="mp-ophoto" src="map/office.jpg" alt="Daman Group office" width="640" height="259" decoding="async">';
+      return photo + (vs.length ? mapPopup('OFFICE', vs, 'Daman Mandeep Roadlines · here now')
+        : '<div class="mp-h">' + ICO.pin + '<b>OFFICE</b><span>Daman Mandeep Roadlines</span></div><div class="mp-tip">No vehicle at the office now</div>');
     }, { maxWidth: 290, className: 'mp-pop' });
     return mk.addTo(map);
   }
