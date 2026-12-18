@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v109';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v110';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -93,7 +93,7 @@
     rq: '', rcat: '', // route view: search, one status only
     hmode: 'load', hub: '', hubAll: {}, // hub analyzer: loading / unloading point, which hub, sides showing every place
     rmode: store.get('vpt_rmode', 'road'), hview: store.get('vpt_hview', 'flow'), // route: road / map · hub: flow / map
-    hstat: '', hstatShut: !!store.get('vpt_hstat_shut', false), hscope: store.get('vpt_hscope', 'all'),   // hub map's status box: status picked · folded · all trucks / this hub
+    hstat: '', hstatShut: !!store.get('vpt_hstat_shut', /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)), hscope: store.get('vpt_hscope', 'all'),   // hub map's status box: status picked · folded (a phone starts with it folded, as the Route map) · all trucks / this hub
     rpick: '', rplace: '', // on the map: the route chosen, or the loading / unloading point whose routes light up ('' = all)
     drafts: {}, editing: {}, two: {},   // two: a vehicle whose program box shows a 2nd program row
     print: Object.assign({ rep: 'caller', caller: '', orient: 'auto', cols: 'auto' }, store.get(K.print, {})),
@@ -3404,6 +3404,8 @@
       c.about = true;
       c.off = near < 0 && !W.side.has(c.p.join()) && alongLine([A, B], c.p).off > Math.max(60, ab * 0.25) && !routeOk(r.from, r.to, c.place);
     });
+    // B not set yet (empty trucks going to A to load): the stops in order of how far they are from A, nearest first
+    if (!ok && A) stops.forEach(c => { const p = c.place !== "—" && placeLL(c.place, true); c.at = p ? kmApart(A, p) / 1e5 : 0.99; });   // place not known: last
     stops.forEach(c => { if (c.p) lanes[c.lane].n += c.vs.length; });   // place not known: shown on the first lane, not counted on it
     lanes.forEach((l, i) => { l.stops = stops.filter(c => c.lane === i).sort((x, y) => x.at - y.at); });
     return { A: A, B: B, lanes: lanes };
@@ -3811,7 +3813,7 @@
     if (near) return near;
     const made = madePlace(n, k);   // a new place set in Route Finder (here, or the end of a saved drawn road)
     if (made) return made;
-    if (geoMem[n]) return geoMem[n].ll;
+    if (geoMem[n] && geoMem[n].ll) return geoMem[n].ll;   // found on OpenStreetMap before ("not found" there: still try the known places inside the name)
     // a known place inside a longer name: "BHANDARA STM", "GADCHIROULI LAHERI M", "KONSARI LOADING"
     const w = n.split(/[^A-Z0-9]+/).filter(Boolean);
     for (let len = Math.min(3, w.length); len >= 1; len--) {
@@ -3820,7 +3822,7 @@
         if (hit) return hit;
       }
     }
-    if (!loose) geoAsk(n);
+    if (!loose && !geoMem[n]) geoAsk(n);
     return null;
   }
   /** the office said this place is right on this route although it is far off the straight way (places.js VPT_ROUTE_OK) */

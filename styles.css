@@ -2113,11 +2113,18 @@ body.map-full .view { animation: none; transform: none; }   /* a transformed par
   background: var(--navy); color: #fff; border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); font: 700 12.5px/1.1 var(--cond); letter-spacing: .6px;
 }
 .mk-office::after { content: ""; position: absolute; left: 50%; bottom: -9px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: var(--navy); }
-.mk-in.mk-office { flex-direction: column; align-items: stretch; gap: 3px; padding: 3px; }
-.mk-office .mk-ophoto { display: block; width: 96px; height: 39px; object-fit: cover; border-radius: 5px; background: #dfe3ea; }
-.mk-office .mk-orow { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 2px 1px; }
+/* the office photo: the whole map (many trucks around the office) — a small photo in the tag instead of 🏢;
+   zoomed in close (.mp-close, where the truck cards open) — a bigger photo over the tag */
+.mk-in.mk-office { padding: 3px 7px 3px 3px; gap: 5px; }
+.mk-office .mk-ophoto { display: block; width: 34px; height: 22px; object-fit: cover; border-radius: 4px; background: #dfe3ea; flex: none; }
+.mk-office .mk-orow { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.mk-office .mk-orow i { display: none; }
+.mp-close .mk-in.mk-office { flex-direction: column; align-items: stretch; gap: 3px; padding: 3px; }
+.mp-close .mk-office .mk-ophoto { width: 96px; height: 39px; border-radius: 5px; }
+.mp-close .mk-office .mk-orow { padding: 0 2px 1px; }
+.mp-close .mk-office .mk-orow i { display: inline; }
 .mp-pop .mp-ophoto { display: block; width: 100%; height: auto; aspect-ratio: 640 / 259; object-fit: cover; border-radius: 8px; margin: 0 0 8px; background: #dfe3ea; }
-@media (max-width: 600px) { .mk-office .mk-ophoto { width: 74px; height: 30px; } }
+@media (max-width: 600px) { .mp-close .mk-office .mk-ophoto { width: 74px; height: 30px; } }
 .mk-office i { font-style: normal; font-size: 13px; }
 .mk-office span { background: var(--orange); border-radius: 999px; padding: 0 6px; font: 700 11px/1.4 var(--font); letter-spacing: 0; }
 .mk-office span:empty { display: none; }

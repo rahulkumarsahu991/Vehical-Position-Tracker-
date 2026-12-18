@@ -34,7 +34,7 @@ window.VPT_PLACES = {
   "BACHELI": [18.7039, 81.2387], "KIRANDUL": [18.6389, 81.2599], "SUKMA": [18.3900, 81.6600], "BIJAPUR": [18.7936, 80.8159],
 
   // ---- Maharashtra
-  "NAGPUR": [21.1498, 79.0821], "HINGNA": [20.9916, 78.8732], "BUTTIBORI": [20.9282, 79.0071], "BUTIBORI": [20.9282, 79.0071],
+  "NAGPUR": [21.1498, 79.0821], "HINGNA": [21.0752, 78.9684], "BUTTIBORI": [20.9282, 79.0071], "BUTIBORI": [20.9282, 79.0071],
   "KAMPTEE": [21.2171, 79.1964], "KHAPERKHEDA": [21.2830, 79.1100], "UMRED": [20.8485, 79.2305],
   "BHANDARA": [21.1667, 79.6500], "PAUNI": [20.7926, 79.6360], "TUMSAR": [21.3820, 79.7500], "BHANDARA STM": [21.1667, 79.6500], "SAKOLI": [21.0833, 79.9833], "ALEBEDAR": [21.1229, 80.0071],
   "TIRORA": [21.4066, 79.9287], "TIRODA": [21.4066, 79.9287], "GONDIA": [21.4552, 80.1963], "DEORI": [21.0700, 80.3700], "AMGAON": [21.3667, 80.3833],
@@ -86,6 +86,15 @@ window.VPT_PLACES = {
   "BANGLORE": [12.9716, 77.5946], "BANGALORE": [12.9716, 77.5946], "KARNATAK": [15.3173, 75.7139], "KARNATAKA": [15.3173, 75.7139],
   "GUJRAT": [23.0225, 72.5714], "GUJARAT": [23.0225, 72.5714],
 
+  // ---- checked 18 Dec 2026 on the trucks' routes (Google Maps / OpenStreetMap)
+  "SHIVRINARAYAN": [21.7218, 82.5949], "SHIVRINRAYAN": [21.7218, 82.5949], "SHIVANINARAYAN": [21.7218, 82.5949],   // Konsari → Champa way
+  "KHAROA": [21.4004, 81.9264],   // = Kharora
+  "JHALMALA": [20.7170, 81.2388], "ARJUNDA": [20.9511, 81.1989], "DHAMDHA": [21.4603, 81.3303], "JALBANDHA": [21.3655, 81.1568],
+  "CHICHOLA": [21.0699, 80.6753], "CHHOTE DONGAR": [19.4579, 81.3364], "CHHOTEDONGAR": [19.4579, 81.3364],
+  "SIVNIGUDA": [19.3870, 81.7845],   // Kondagaon → Jagdalpur road (Konsari → Vizianagaram way)
+  "SALHEKASA": [21.3040, 80.4910], "SALEKASA": [21.3040, 80.4910], "PANGAON": [21.3430, 80.4858],   // Gondia (Salekasa taluka)
+  "MADHELI": [20.3089, 78.8517],   // Warora (Chandrapur)
+  "MARKATALO": [20.3026, 81.3240], "MARKATOLA": [20.3026, 81.3240],   // (approx) Markatola, Kanker — there are two near each other
   // ---- told by the office (27 Oct 2026): sheet name = where it is
   "WARSHA": [20.6238, 79.9626],                                  // Desaiganj (Wadsa), Gadchiroli
   "SACHIYAN": [21.0950, 80.9843],                                // Pendri, Rajnandgaon
