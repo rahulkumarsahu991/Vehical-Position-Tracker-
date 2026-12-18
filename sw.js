@@ -6,7 +6,7 @@
  * the network answers quickly, and the saved copy is refreshed every time.
  * Google Sheet / Apps Script data is never cached here — always live.
  * ===================================================================== */
-const CACHE = 'vpt-v110';
+const CACHE = 'vpt-v111';
 const MAP_CACHE = 'vpt-map-v1';   // map/ (the map's own tiles, letters, road signs): never change, kept across versions
 const FILES = ['./', './index.html', './styles.css', './app.js', './config.js', './places.js', './roads.js', './tolls.js', './logo.webp', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const FAST_MS = 1500; // wait this long for the network before using the saved copy

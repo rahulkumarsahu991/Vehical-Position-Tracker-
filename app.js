@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v110';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v111';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -3257,21 +3257,23 @@
     if (v.cat === 'unloading') return 'end';
     return 'way';
   }
-  function routeGroups() {
-    const by = {};
-    let noRoute = 0;
+  /** a truck the Route search finds: its number (with or without spaces), places, driver, remarks… */
+  const rqHit = (v, q) => v.search.includes(q) || v.search.replace(/ /g, '').includes(q.replace(/ /g, ''));
+  function routeGroups(noSearch) {   // noSearch: every route (the Hub map), whatever is typed in the Route search
+    const by = {}, free = [];
     S.vehicles.forEach(v => {
       if (v.cat === 'sold' || (S.f.caller && v.callerName !== S.f.caller)) return;
-      if (!v.from && !v.to) { noRoute++; return; }
+      if (!v.from && !v.to) { free.push(v); return; }
       const key = v.from + '→' + v.to;
       (by[key] = by[key] || { from: v.from, to: v.to, vs: [] }).vs.push(v);
     });
-    const q = norm(S.rq);
+    const q = noSearch ? '' : norm(S.rq);
     let routes = Object.keys(by).map(k => by[k]);
-    if (q) routes = routes.filter(r => norm(r.from + ' ' + r.to).includes(q) || r.vs.some(v => v.search.includes(q)));
+    // a search shows only what it found: a route found by its name with all its trucks, otherwise only the trucks found
+    if (q) routes = routes.filter(r => norm(r.from + ' ' + r.to).includes(q) || (r.vs = r.vs.filter(v => rqHit(v, q))).length);
     if (S.rcat) routes = routes.filter(r => r.vs.some(v => v.cat === S.rcat));
     routes.sort((a, b) => b.vs.length - a.vs.length || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
-    return { routes: routes, noRoute: noRoute };
+    return { routes: routes, noRoute: free.length, found: q ? free.filter(v => rqHit(v, q)) : [] };   // found: trucks the search found that have no From / To
   }
   /* ---- a route's ways: OSRM's road, its other ways, and the way through a town where trucks stand ---- */
   // colour, edge — pink, gold, sky, lime: none is a truck status colour (Loading blue, Unloading violet, Running green…)
@@ -4706,8 +4708,21 @@
     });
     const lost = truckMarks(m, vs), tp = [];
     m.trucks.eachLayer(l => tp.push([l.getLatLng().lat, l.getLatLng().lng]));
-    // all routes: zoom to where the trucks are (the far route ends stay a zoom-out away); a route / point: all of it
-    mapFit(m, !some && tp.length >= 3 ? tp : pts.concat(tp), [S.f.caller, S.rq, S.rcat, sel ? rkey(sel) + (selRoad ? '+road' : '') : '', focus ? '@' + fk : ''].join('|'), !some);
+    // the Route search: only what it found is on the map; a line over the map says what, with ✕ to clear it
+    const searching = !!S.rq && !some, one = searching && vs.length === 1 ? vs[0] : null;
+    if (searching) {
+      const nr = g.routes.length;
+      $('#routeEta').innerHTML = '<span class="ms-q">🔍 “' + esc(S.rq) + '”</span> ' +
+        (one ? '<b>' + esc(one.vno) + '</b> · ' + esc(CAT[one.cat].label) + ' · ' + esc((one.from || '?') + ' → ' + (one.to || '?')) + (one.cur ? ' · now <b>' + esc(one.cur) + '</b>' : '')
+          : vs.length ? '<b>' + vs.length + ' trucks</b> on ' + nr + ' route' + s(nr) : '<b>nothing found on the routes</b>' + (S.rcat ? ' (with ' + esc(CAT[S.rcat].label) + ' only)' : '')) +
+        (g.found.length ? ' · no From / To in the sheet: ' + g.found.map(v => '<button type="button" class="link" data-v="' + esc(v.vno) + '">' + esc(shortNo(v.vno)) + '</button>').join(' ') : '') +
+        ' <button type="button" class="link ms-clear" data-rqclear>✕ Clear search</button>';
+    }
+    // all routes: zoom to where the trucks are (the far route ends stay a zoom-out away); a route / point: all of it;
+    // a search: to the trucks it found — just one: right to it, its card open and a pulse on it
+    const fitKey = [S.f.caller, searching ? 'q:' + vs.map(v => v.vno).join() : '', S.rcat, sel ? rkey(sel) + (selRoad ? '+road' : '') : '', focus ? '@' + fk : ''].join('|');
+    if (one && m.vmk && m.vmk[one.vno]) { if (m.fit !== fitKey) { m.fit = fitKey; setTimeout(() => flyToTruck(m, one.vno), 250); } }
+    else mapFit(m, searching && tp.length ? tp : !some && tp.length >= 3 ? tp : pts.concat(tp), fitKey, !some);
     // the Status box counts every truck shown whatever status is picked
     const keep = S.rcat;
     S.rcat = '';
@@ -4848,7 +4863,7 @@
     // every road into the hub and out of it lit up (dark edge, running dashes; thicker = more trucks); each place's tag
     // says its km and truck time — no separate boxes on this map, they crowd it
     const EDGE = { '#0e9fb8': '#075e6e', '#16a34a': '#0b5d2a' };
-    const RG = routeGroups().routes, routeOf = (f, t) => RG.find(r => spellKey(r.from) === spellKey(f) && spellKey(r.to) === spellKey(t));
+    const RG = routeGroups(true).routes, routeOf = (f, t) => RG.find(r => spellKey(r.from) === spellKey(f) && spellKey(r.to) === spellKey(t));
     let multi = false;   // a route drawn with its 2–3 ways
     const side = (gs, into) => gs.forEach(gp => {
       const ll = placeLL(gp.place, !into && !load); // programs are free text: only places already known
@@ -4891,15 +4906,32 @@
     declutterSoon(m);
   }
   /** road ⇄ map on the Route tab (quiet: only set the buttons, the view draws itself when shown) */
-  function setRouteMode(mode, quiet) {
+  function setRouteMode(mode, quiet, forNow) {   // forNow: the search opened the Map — not kept for next time
     S.rmode = mode === 'map' ? 'map' : 'road';
-    store.set('vpt_rmode', S.rmode);
+    if (!forNow) store.set('vpt_rmode', S.rmode);
     $$('#routeModeSeg [data-rmode]').forEach(b => b.classList.toggle('on', b.dataset.rmode === S.rmode));
     $('#view-route').classList.toggle('is-map', S.rmode === 'map');
     $('#routeMapWrap').hidden = S.rmode !== 'map';
     if (quiet) return;
     hideRoutePop();
     if (S.rmode === 'map') renderRouteMap();
+  }
+  /** the Route search: typing goes straight to the Map with only the trucks / places found on it; clearing it goes
+   *  back to the Road view when the search opened the Map */
+  function routeSearch(q) {
+    if (q === S.rq) return;
+    S.rq = q;
+    if (q) {
+      S.rpick = ''; S.rplace = '';   // the whole search result, not one route / point of it
+      if (S.rmode !== 'map') { S.rqBack = true; setRouteMode('map', true, true); }
+    } else if (S.rqBack) { S.rqBack = false; setRouteMode('road', true, true); }
+    renderRoutes();
+  }
+  /** the page to the Route map (under the header) — the search done on a phone, Enter pressed */
+  function routeMapInView() {
+    if (S.rmode !== 'map') return;
+    const head = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sticky-top'), 10) || $('.top').offsetHeight || 96;
+    setTimeout(() => window.scrollTo({ top: $('#routeMapWrap').getBoundingClientRect().top + window.scrollY - head - 6, behavior: 'smooth' }), 120);
   }
   /** flow ⇄ map on the Hub Analyzer */
   function setHubView(mode, quiet) {
@@ -5520,7 +5552,12 @@
     }));
     // route view: search, status filter, tap a vehicle
     let rqt = null;
-    $('#rq').addEventListener('input', e => { clearTimeout(rqt); rqt = setTimeout(() => { S.rq = e.target.value.trim(); renderRoutes(); }, IS_PHONE ? 220 : 120); });
+    $('#rq').addEventListener('input', e => { clearTimeout(rqt); rqt = setTimeout(() => routeSearch(e.target.value.trim()), IS_PHONE ? 220 : 120); });
+    $('#rq').addEventListener('keydown', e => {   // Enter: search now, close the phone keyboard, the map in view
+      if (e.key !== 'Enter') return;
+      e.preventDefault(); clearTimeout(rqt); routeSearch(e.target.value.trim());
+      if (S.rq) { e.target.blur(); routeMapInView(); }
+    });
     $('#routeLegend').addEventListener('click', e => { const b = e.target.closest('[data-rcat]'); if (b) { S.rcat = S.rcat === b.dataset.rcat ? '' : b.dataset.rcat; renderRoutes(); } });
     // the Route banner: three trucks in the company colours driving across
     ['#rhLane1', '#rhLane2', '#rhLane3'].forEach((s, i) => { $(s).innerHTML = '<span class="rh-truck" style="--c:' + ['#f28a1c', '#ffffff', '#7c83d6'][i] + '">' + ICO.truck + '</span>'; });
@@ -5571,7 +5608,7 @@
     $('#hubSeg').addEventListener('click', e => { const b = e.target.closest('[data-hmode]'); if (b && b.dataset.hmode !== S.hmode) { S.hmode = b.dataset.hmode; S.hub = ''; S.hubAll = {}; renderHub(); } });
     $('#hubSel').addEventListener('change', e => { S.hub = e.target.value; S.hubAll = {}; renderHub(); });
     // road / flow ⇄ map
-    $('#routeModeSeg').addEventListener('click', e => { const b = e.target.closest('[data-rmode]'); if (b) setRouteMode(b.dataset.rmode); });
+    $('#routeModeSeg').addEventListener('click', e => { const b = e.target.closest('[data-rmode]'); if (b) { S.rqBack = false; setRouteMode(b.dataset.rmode); } });
     $('#hubViewSeg').addEventListener('click', e => { const b = e.target.closest('[data-hview]'); if (b) setHubView(b.dataset.hview); });
     $('#routePick').addEventListener('change', e => { S.rpick = e.target.value; S.rplace = ''; renderRouteMap(); });
     $('#placePick').addEventListener('change', e => { S.rplace = e.target.value; S.rpick = ''; renderRouteMap(); });
@@ -5669,7 +5706,12 @@
     // full-screen map: the back button / Esc close it (but a detail sheet over it closes first)
     window.addEventListener('popstate', () => { const f = $('.mp-map.mp-full'); if (f && !(history.state && history.state.vpt === 'map')) mapFull(f, false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !S.detail && $('.mp-map.mp-full')) history.back(); });
-    $('#routeEta').addEventListener('click', e => { if (e.target.closest('[data-rpick]')) { S.rpick = ''; S.rplace = ''; renderRouteMap(); } });
+    $('#routeEta').addEventListener('click', e => {
+      if (e.target.closest('[data-rpick]')) { S.rpick = ''; S.rplace = ''; renderRouteMap(); return; }
+      if (e.target.closest('[data-rqclear]')) { $('#rq').value = ''; routeSearch(''); return; }
+      const v = e.target.closest('[data-v]');
+      if (v) openDetail(v.dataset.v);   // found by the search but not on a route (no From / To)
+    });
     setRouteMode(S.rmode, true);
     setHubView(S.hview, true);
     $('#hubChips').addEventListener('click', e => { const b = e.target.closest('[data-hub]'); if (b) { S.hub = b.dataset.hub; S.hubAll = {}; renderHub(); } });
