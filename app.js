@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v113';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v114';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -1532,7 +1532,9 @@
     if (!st || !st.SHEET_ID || c.busy || Date.now() - c.at < 600000) return;
     c.busy = true;
     try {
-      const q = "select B, E, I where upper(C) = '" + vno.replace(/[^A-Z0-9]/gi, '').toUpperCase() + "' and B >= date '" + addDays(todayKey(), -90) + "'";
+      // the date and time as numbers (year, month 0-11, day, hour, minute): the same whatever they show in the sheet —
+      // older rows show 12/19/2026 and 2:46:26 PM, rows from the website's Upload (Code.gs fleet-15) 19/12/2026 and 14:46:26
+      const q = "select year(B), month(B), day(B), hour(E), minute(E), I where upper(C) = '" + vno.replace(/[^A-Z0-9]/gi, '').toUpperCase() + "' and B >= date '" + addDays(todayKey(), -90) + "'";
       const url = 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(st.SHEET_ID) + '/gviz/tq?tqx=out:csv&gid=' + encodeURIComponent(st.GID || '0') + '&tq=' + encodeURIComponent(q);
       // the browser asks Google itself; a computer whose network stops that (some office laptops) asks the Apps Script,
       // which asks Google the same question (Code.gs "store-4")
@@ -1548,8 +1550,11 @@
       }
       const day = s => { const m = String(s).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/) || String(s).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
         return !m ? '' : m[1].length === 4 ? m[1] + '-' + pad(+m[2]) + '-' + pad(+m[3]) : m[3] + '-' + pad(+m[1]) + '-' + pad(+m[2]); };
-      const mins = s => { const m = String(s).match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?/i); return !m ? 0 : (+m[1] % 12 + (/p/i.test(m[3] || '') ? 12 : 0)) * 60 + +m[2]; };
-      const calls = parseCsv(text).slice(1).map(x => ({ d: day(x[0]), t: mins(x[1]), s: up(x[2]) })).filter(x => x.d)
+      const mins = s => { const m = String(s).match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?/i); return !m ? 0 : (m[3] ? +m[1] % 12 + (/p/i.test(m[3]) ? 12 : 0) : +m[1]) * 60 + +m[2]; };   // 2:46 PM or 14:46
+      const calls = parseCsv(text).slice(1).map(x => x.length >= 6
+          ? { d: +x[0] > 1900 ? x[0] + '-' + pad(+x[1] + 1) + '-' + pad(+x[2]) : '', t: (+x[3] || 0) * 60 + (+x[4] || 0), s: up(x[5]) }   // gviz numbers
+          : { d: day(x[0]), t: mins(x[1]), s: up(x[2]) })                                                                                 // the Apps Script's CSV
+        .filter(x => x.d)
         .sort((a, b) => a.d.localeCompare(b.d) || a.t - b.t);
       let i = calls.length;
       while (i > 0 && /^LOADING( STARTED)?$/.test(calls[i - 1].s)) i--;   // "LOADING STARTED" is Loading too
