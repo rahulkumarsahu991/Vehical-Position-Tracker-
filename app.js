@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v112';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v113';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -845,6 +845,7 @@
   }
   function renderUser() {
     drawAccess();
+    $('#uploadBtn').hidden = !isTop(S.user);   // "Upload Data" (Print tab): the Director only (Code.gs checks it too, and the PIN)
     $('#userName').textContent = S.user || 'Who?';
     $('#userInitial').textContent = (S.user || '?').trim().charAt(0).toUpperCase();
     $('#userBtn').title = (S.user ? S.user + ' — ' : '') + 'change user';
@@ -2147,6 +2148,56 @@
       '<input type="password" inputmode="numeric" maxlength="8" aria-label="New PIN for ' + esc(n) + '" placeholder="New PIN">' +
       '<button type="submit" class="btn sm navy">Set</button></form>').join('');
   }
+  /* ---- "⬆ Upload Data" (Print tab, the Director): the Fleet sheet's Calling Sheet as it is now, added under the rows of
+   *  the "store" history sheet — the same as that sheet's own Upload button. The PIN is checked by Code.gs only (it is
+   *  not in this file, not kept on the phone). The same data already there: Code.gs says so and asks "again?" ---- */
+  const upWhen = at => { const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/.exec(at || ''); if (!m) return at || '';
+    const h = +m[4]; return m[3] + '/' + m[2] + ' ' + (h % 12 || 12) + ':' + m[5] + ' ' + (h < 12 ? 'AM' : 'PM'); };
+  const upLastText = last => last ? 'Last upload from the website: ' + upWhen(last.at) + ' by ' + last.by + ' (' + last.rows + ' rows)' : 'No upload from the website yet.';
+  const upOld = e => /Unknown action/i.test((e && e.message) || '');   // Code.gs before fleet-14
+  async function openUpload() {
+    if (!(await ensureUser())) return;
+    showAuth(authHead('Upload Data', 'Calling Sheet → “store” sheet — the same as the sheet’s Upload button') +
+      '<p class="up-last" id="upLast">Checking the last upload…</p>' +
+      '<form class="pin-form up-form" data-upload="1"><input type="password" inputmode="numeric" autocomplete="off" maxlength="8" id="upPin" aria-label="Upload PIN" placeholder="PIN">' +
+      '<button type="submit" class="btn primary" id="upGo">⬆ Upload</button></form>' +
+      '<p class="up-note" id="upNote" hidden></p>' + authErr +
+      '<button type="button" class="btn link" data-auth="close">Cancel</button>', false);
+    try {
+      const r = await api('uploadInfo', { token: S.auth.token });
+      const el = $('#upLast'); if (el) el.textContent = upLastText(r.last);
+    } catch (e) {
+      const el = $('#upLast');
+      if (e.code === 'auth') { logoutLocal(); openLogin(); return; }
+      if (el) el.textContent = upOld(e) ? '⚠ Code.gs ka naya version (fleet-14) abhi deploy nahi hua — deploy karne ke baad ye button kaam karega.' : '';
+    }
+  }
+  async function doUpload(again) {
+    const pin = (($('#upPin') || {}).value || '').trim(), go = $('#upGo'), ov = $('#authOverlay');
+    if (!/^\d{4,8}$/.test(pin)) { setAuthErr('Upload ka PIN daalein'); return; }
+    setAuthErr(''); setAuthBusy(true); ov.dataset.locked = '1';   // no closing it by a tap outside while it uploads
+    if (go) go.textContent = 'Uploading…';
+    try {
+      const r = await api('uploadCalls', { token: S.auth.token, pin: pin, again: !!again }, 150000);
+      if (r.same) {   // nothing new since the last upload: ask before adding the same rows again
+        setAuthBusy(false); ov.dataset.locked = '';
+        const f = $('#authBox .up-form'), n = $('#upNote');
+        if (f) f.dataset.again = '1';
+        if (go) go.textContent = 'Haan, phir bhi upload karein';
+        if (n) { n.hidden = false; n.textContent = 'Ye data (' + r.rows + ' rows) pehle hi “store” me hai — last upload ke baad Calling Sheet me kuch nahi badla. Phir bhi upload karna hai?'; }
+        return;
+      }
+      ov.dataset.locked = '';
+      closeAuth();
+      toast('✓ Data upload ho gaya — ' + r.last.rows + ' rows “store” sheet me (' + upWhen(r.last.at) + ')');
+    } catch (e) {
+      ov.dataset.locked = ''; setAuthBusy(false);
+      if (go) go.textContent = again ? 'Haan, phir bhi upload karein' : '⬆ Upload';
+      if (e.code === 'auth') { logoutLocal(); openLogin(); return; }
+      setAuthErr(upOld(e) ? 'Code.gs ka naya version (fleet-14) abhi deploy nahi hua — deploy karke phir try karein.' : e.message);
+      if (e.code === 'pin') { const i = $('#upPin'); if (i) { i.value = ''; i.focus(); } }
+    }
+  }
   function bindAuth() {
     const ov = $('#authOverlay');
     ov.addEventListener('click', e => {
@@ -2184,7 +2235,8 @@
     ov.addEventListener('submit', e => {
       e.preventDefault();
       const f = e.target;
-      if (f.dataset.setpin) doSetPin('', $('#newPin1').value.trim(), $('#newPin2').value.trim());
+      if (f.dataset.upload) doUpload(f.dataset.again === '1');
+      else if (f.dataset.setpin) doSetPin('', $('#newPin1').value.trim(), $('#newPin2').value.trim());
       else if (f.dataset.adminpin) {
         const i = $('input', f);
         doSetPin(f.dataset.adminpin, i.value.trim(), null, () => { i.value = ''; setAuthBusy(false); setAuthErr(''); });
@@ -5895,6 +5947,7 @@
     $('#printBtn').addEventListener('click', () => { renderPrint(); setTimeout(() => window.print(), 60); });
     $('#pdfBtn').addEventListener('click', () => downloadOut('pdf'));
     $('#clearProgBtn').addEventListener('click', clearPrintedPrograms);
+    $('#uploadBtn').addEventListener('click', openUpload);
     $('#jpgBtn').addEventListener('click', () => downloadOut('jpg'));
     $('#xlsBtn').addEventListener('click', () => exportExcel(false));
     $('#xlsAllBtn').addEventListener('click', () => exportExcel(true));

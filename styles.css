@@ -1339,6 +1339,11 @@ button.r-lane-h:hover, .r-lane.on button.r-lane-h { background: #fff; box-shadow
 .pc-opts .out-btns .btn { margin-left: 0; padding: 10px 18px; font-size: 15px; }
 .btn.xls { background: #1d6f42; border-color: #1d6f42; color: #fff; }
 .btn.xls:hover { background: #185c37; border-color: #185c37; }
+/* "Upload Data" (Print tab, the Director): Calling Sheet → "store" sheet */
+.btn.upload { background: #d9480f; border-color: #d9480f; color: #fff; }
+.btn.upload:hover { background: #b83c0c; border-color: #b83c0c; }
+.auth-modal .up-last { margin: 2px 0 8px; font-size: 13px; color: var(--ink-2); }
+.auth-modal .up-note { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: #fff4e0; color: #8a4b00; font-size: 13px; font-weight: 600; line-height: 1.4; }
 @media (max-width: 760px) {
   .pc-opts .out-btns { width: 100%; display: grid; grid-template-columns: 1.4fr 1fr 1fr; }
   .pc-opts .out-btns .btn { width: 100%; padding: 10px 8px; }
