@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v114';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v115';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -2158,11 +2158,13 @@
    *  not in this file, not kept on the phone). The same data already there: Code.gs says so and asks "again?" ---- */
   const upWhen = at => { const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/.exec(at || ''); if (!m) return at || '';
     const h = +m[4]; return m[3] + '/' + m[2] + ' ' + (h % 12 || 12) + ':' + m[5] + ' ' + (h < 12 ? 'AM' : 'PM'); };
-  const upLastText = last => last ? 'Last upload from the website: ' + upWhen(last.at) + ' by ' + last.by + ' (' + last.rows + ' rows)' : 'No upload from the website yet.';
+  const upTabs = to => (to && to.length ? to : ['store']).map(t => '“' + t + '”').join(' + ');   // the tabs it goes to (Code.gs fleet-16: store + StoreN)
+  const upLastText = (last, to) => (last ? 'Last upload from the website: ' + upWhen(last.at) + ' by ' + last.by + ' (' + last.rows + ' rows)' : 'No upload from the website yet.') +
+    (to ? ' · Data jayega: ' + upTabs(to) : '');
   const upOld = e => /Unknown action/i.test((e && e.message) || '');   // Code.gs before fleet-14
   async function openUpload() {
     if (!(await ensureUser())) return;
-    showAuth(authHead('Upload Data', 'Calling Sheet → “store” sheet — the same as the sheet’s Upload button') +
+    showAuth(authHead('Upload Data', 'Calling Sheet → the store sheets — the same as the sheet’s Upload button') +
       '<p class="up-last" id="upLast">Checking the last upload…</p>' +
       '<form class="pin-form up-form" data-upload="1"><input type="password" inputmode="numeric" autocomplete="off" maxlength="8" id="upPin" aria-label="Upload PIN" placeholder="PIN">' +
       '<button type="submit" class="btn primary" id="upGo">⬆ Upload</button></form>' +
@@ -2170,7 +2172,7 @@
       '<button type="button" class="btn link" data-auth="close">Cancel</button>', false);
     try {
       const r = await api('uploadInfo', { token: S.auth.token });
-      const el = $('#upLast'); if (el) el.textContent = upLastText(r.last);
+      const el = $('#upLast'); if (el) el.textContent = upLastText(r.last, r.to);
     } catch (e) {
       const el = $('#upLast');
       if (e.code === 'auth') { logoutLocal(); openLogin(); return; }
@@ -2189,12 +2191,12 @@
         const f = $('#authBox .up-form'), n = $('#upNote');
         if (f) f.dataset.again = '1';
         if (go) go.textContent = 'Haan, phir bhi upload karein';
-        if (n) { n.hidden = false; n.textContent = 'Ye data (' + r.rows + ' rows) pehle hi “store” me hai — last upload ke baad Calling Sheet me kuch nahi badla. Phir bhi upload karna hai?'; }
+        if (n) { n.hidden = false; n.textContent = 'Ye data (' + r.rows + ' rows) pehle hi ' + upTabs(r.to) + ' me hai — last upload ke baad Calling Sheet me kuch nahi badla. Phir bhi upload karna hai?'; }
         return;
       }
       ov.dataset.locked = '';
       closeAuth();
-      toast('✓ Data upload ho gaya — ' + r.last.rows + ' rows “store” sheet me (' + upWhen(r.last.at) + ')');
+      toast('✓ Data upload ho gaya — ' + r.last.rows + ' rows ' + upTabs(r.last.to) + ' me (' + upWhen(r.last.at) + ')');
     } catch (e) {
       ov.dataset.locked = ''; setAuthBusy(false);
       if (go) go.textContent = again ? 'Haan, phir bhi upload karein' : '⬆ Upload';
