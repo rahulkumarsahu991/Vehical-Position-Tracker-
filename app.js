@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v115';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v116';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -2196,7 +2196,7 @@
       }
       ov.dataset.locked = '';
       closeAuth();
-      toast('✓ Data upload ho gaya — ' + r.last.rows + ' rows ' + upTabs(r.last.to) + ' me (' + upWhen(r.last.at) + ')');
+      toast('✓ Data upload ho gaya — ' + r.last.rows + ' rows ' + upTabs(r.last.to) + ' me (' + upWhen(r.last.at) + (r.last.secs ? ', ' + Math.round(r.last.secs) + ' sec' : '') + ')');
     } catch (e) {
       ov.dataset.locked = ''; setAuthBusy(false);
       if (go) go.textContent = again ? 'Haan, phir bhi upload karein' : '⬆ Upload';
