@@ -2313,6 +2313,7 @@ b.gps-w { font-size: inherit; }
 .gp-fuel { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line-2); }
 .gp-fuel .ico { width: 20px; height: 20px; }
 .gp-fuel b { font-weight: 500; }
+.gp-fuel b small { font-size: 11px; color: #6b7088; }
 .gp-fuel span { margin-left: auto; font-weight: 600; }
 .gp-fuel i { font-style: normal; font-weight: 700; color: #3f5fd0; }
 .gp-bar { height: 5px; border-radius: 9px; background: #d5dbf3; margin-top: 6px; overflow: hidden; }

@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v123';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v124';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -4237,7 +4237,7 @@
   const gpsWanted = () => !document.hidden && ((S.view === 'board' && S.btab === 'gps') || (S.view === 'route' && S.rmode === 'map') || (S.view === 'hub' && S.hview === 'map') || !!S.detail);
   async function loadGps() {
     const G = S.gps;
-    if (LOCAL || !G.on || !S.auth.token || G.busy || Date.now() - G.asked < (G.err ? 1.5 * GPS_MS : GPS_MS)) return;
+    if (LOCAL || !G.on || !S.auth.token || G.busy || Date.now() - G.asked < (G.err ? 1.5 * GPS_MS : Object.values(MAPS).some(m => m.gp) ? 13000 : GPS_MS)) return;   // a vehicle's panel is open: every 15 s
     G.busy = true; G.asked = Date.now();
     const first = !G.at;
     try {
@@ -5063,6 +5063,7 @@
     gpTall(m, true);
     gpDraw(m);
     gpRing(m);
+    loadGps();
     const p = gpPads(m), c = m.map.latLngToContainerPoint(g.ll), sz = m.map.getSize();   // not under its own panel
     if (gpsOf(gpsV(no)) && (c.x > sz.x - p.r - 30 || c.y > sz.y - p.b - 20 || c.x < 20 || c.y < 60)) centerOn(m, g.ll, m.map.getZoom());
   }
@@ -5174,9 +5175,9 @@
     const all = [[gpsFresh(g) ? g.sp + ' Km/Hr' : null, 'Speed'], [g.odo == null ? null : tkm(g.odo) + ' Kms', 'Odometer Reading'], [u(g.fuel, ' %'), 'Fuel Level'], [u(g.def, ' %'), 'DEF Level'], [u(g.bat, ' V'), 'Battery Voltage'], [u(g.hrs, ''), 'Engine Run Hrs']];
     const miss = all.filter(x => x[0] == null && x[1] !== 'Speed').map(x => x[1]);
     const bar = (ic, name, pct, l, c) => (pct == null ? '' : '<div class="gp-fuel">' + ic + '<b>' + name + '</b><span>' + (l == null ? '' : '<i>' + l + '</i> / ' + g.tank + 'L &nbsp; ') + '<i>' + pct + '%</i></span></div><div class="gp-bar' + c + (pct < 15 ? ' low' : '') + '"><i style="width:' + pct + '%"></i></div>');
-    return '<h4>Live Vehicle Information <small>' + esc(gpsAgo(g)) + '</small></h4><div class="gp-grid">' + all.filter(x => x[0] != null).map(x => '<div><b>' + x[0] + '</b><small>' + x[1] + '</small></div>').join('') + '</div>' +
-      '<div data-gpf>' + fillHtml(v.vno, g) + '</div>' + bar(GP_ICO.fuel, 'Primary Fuel Level', g.fuel, g.tank ? lit : null, '') + bar(GP_ICO.drop, 'DEF Level', g.def, null, ' def') +
-      (miss.length ? '<p class="gp-none">Not received for this vehicle: ' + miss.join(', ') + '</p>' : '');
+    return '<h4>Live Vehicle Information <small title="When the vehicle sent these numbers">' + (g.t ? clock(new Date(g.t * 1000)) + ' · ' : '') + esc(gpsAgo(g)) + '</small></h4><div class="gp-grid">' + all.filter(x => x[0] != null).map(x => '<div><b>' + x[0] + '</b><small>' + x[1] + '</small></div>').join('') + '</div>' +
+      '<div data-gpf>' + fillHtml(v.vno, g) + '</div>' + bar(GP_ICO.fuel, 'Primary Fuel Level', g.fuel, g.tank ? lit : null, '') + bar(GP_ICO.drop, 'DEF Level' + (g.on === 0 ? ' <small>last known, engine off</small>' : ''), g.def, null, ' def') +
+      (miss.length ? '<p class="gp-none">Not coming from Tata for this vehicle: ' + miss.join(', ') + '</p>' : '');
   };
   const gpAddr = (m, v, g) => {
     const off = v.stray ? 0 : gpsOff(v, g);
