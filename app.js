@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v116';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v117';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -3026,7 +3026,7 @@
 
   /* ---------------- Excel: the print as it is laid out on the screen — each cell's text, colour, bold, size, border,
    * the merged cells, column widths and row heights — read from the pages. "All → Excel": Caller wise (a sheet per
-   * caller), U&N, L&R and R&H of all callers in one file. A4, one page wide when printed from Excel. ---------------- */
+   * caller), U&N, L&R, R&H and 2Days (2D R&H, 2D U&N, 2D L&R) of all callers in one file. A4, one page wide when printed from Excel. ---------------- */
   const XL_NAME = { caller: 'Caller wise', un: 'U&N', lr: 'L&R', rh: 'R&H', d2: '2Days' };
   const argb = c => {
     const m = String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
@@ -3111,10 +3111,11 @@
     if ((REPORTS[rep] || {}).perCaller) pages.forEach(pg => sheet((all ? 'CW ' : '') + (pg.dataset.name || name), [pg]));
     else sheet(name + (!all && S.print.caller ? ' ' + S.print.caller : ''), pages);
   }
-  /** a sheet tab (U&N / L&R / R&H) read before it is put in the file */
+  /** a sheet tab (U&N / L&R / R&H / the 2D tabs) read before it is put in the file — again when it was read over a
+   *  minute ago (the last one read is used if it cannot be read now) */
   async function tabReady(rep) {
     const t = tabOf(rep);
-    if (t.grid) return;
+    if (!SHEET_PRINTS[rep].gid() || (t.grid && Date.now() - t.at < 60000)) return;
     if (!t.busy) { t.at = 0; await loadTun(rep); }
     for (let i = 0; t.busy && i < 80; i++) await new Promise(r => setTimeout(r, 250));
   }
@@ -3130,12 +3131,15 @@
       const wb = new window.ExcelJS.Workbook();
       wb.creator = COMPANY;
       const d = S.dataDate || todayKey(), date = d.slice(8, 10) + '-' + d.slice(5, 7) + '-' + d.slice(0, 4);
+      let left = [];   // 2D tabs that could not be read: said at the end
       if (all) {
-        for (const rep of ['caller', 'un', 'lr', 'rh']) {
+        label.textContent = 'Sheet…';
+        await Promise.all(['un', 'lr', 'rh'].concat(D2_TABS).map(tabReady));   // every sheet tab at the same time
+        left = D2_TABS.filter(r => !tabOf(r).grid).map(r => SHEET_PRINTS[r].tab);
+        for (const rep of ['caller', 'un', 'lr', 'rh', 'd2']) {
           label.textContent = XL_NAME[rep] + '…';
-          // All → Excel: Caller wise always landscape, U&N / L&R / R&H always portrait (whatever Page is set to)
+          // All → Excel: Caller wise always landscape, U&N / L&R / R&H / 2Days always portrait (whatever Page is set to)
           S.print.rep = rep; S.print.caller = ''; S.print.orient = rep === 'caller' ? 'landscape' : 'portrait';
-          if (SHEET_PRINTS[rep]) await tabReady(rep);
           renderPrint();
           xlReport(wb, rep, true);
         }
@@ -3145,7 +3149,8 @@
       const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       saveFile(url, 'Daman_' + (all ? 'All-reports' : safeName(XL_NAME[keep.rep] || 'Print').replace(/-+/g, '-') + (keep.caller ? '_' + safeName(keep.caller) : '')) + '_' + date + '.xlsx');
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      toast(all ? 'Excel downloaded — ' + wb.worksheets.length + ' sheets' : 'Excel downloaded');
+      toast((all ? 'Excel downloaded — ' + wb.worksheets.length + ' sheets' : 'Excel downloaded') +
+        (left.length ? ' · ' + left.join(', ') + ' could not be read, not in the file' : ''), !!left.length);
     } catch (e) {
       toast((e && e.message) || 'Could not make the Excel file', true);
     } finally {
