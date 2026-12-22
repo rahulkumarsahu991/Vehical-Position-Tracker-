@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v122';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v123';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -879,9 +879,12 @@
     $('#filterCount').textContent = n; $('#filterCount').hidden = !n;
   }
 
+  /** Live GPS: the page is as high as the screen, the map takes all the room that is left; nothing under it */
+  const gpsFit = () => document.body.classList.toggle('gps-fit', S.view === 'board' && $('#view-board').classList.contains('is-gps'));
   function renderBoard() {
     const gps = boardTabs();
     $('#view-board').classList.toggle('is-gps', gps);
+    gpsFit();
     $('#gpsMapWrap').hidden = !gps || !S.gps.at;
     if (gps) { renderGpsBoard(); return; }
     // nothing changed since the last drawing → keep it (switching tabs stays instant on slow phones)
@@ -3317,6 +3320,7 @@
     if (['route', 'hub', 'draw'].includes(view)) loadDrawn();   // the Director's drawn roads (again after 2 minutes)
     S.view = view;
     $$('.view').forEach(s => { s.hidden = s.id !== 'view-' + view; });
+    gpsFit();
     $$('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
     if (!noHash && location.hash !== '#' + view) { try { history.replaceState(history.state, '', '#' + view); } catch (e) { location.hash = view; } }
     renderAll();
@@ -4158,28 +4162,24 @@
   }
   /** a vehicle FleetEdge sends that is not in the Calling Sheet: just its number */
   const gpsStray = no => ({ vno: no, cat: 'other', stray: true, search: norm(no), callerName: '', from: '', to: '', cur: '', where: '', item: '', driver: '', phoneDigits: '', remarks: '' });
-  const GSTATE = [['move', 'Moving', '#16a34a'], ['stand', 'Standing', '#2563eb'], ['old', 'No signal for 30 min', '#d97706']];
+  const GSTATE = [['move', 'Moving', '#16a34a'], ['stand', 'Standing', '#2563eb'], ['old', 'No signal for 30 min', '#d97706', 'No signal']];
   const gpsState = g => (!gpsFresh(g) ? 'old' : gpsMoving(g) ? 'move' : 'stand');
+  /** a small card beside the map (phone: in a strip over it); a tap opens the vehicle on the map, all its details are there */
   function gpsCard(x) {
-    const v = x.v, g = x.g, st = GSTATE.find(s => s[0] === x.st);
-    return '<article class="gcard g-' + x.st + '"' + (v.stray ? '' : ' tabindex="0" data-v="' + esc(v.vno) + '"') + '>' +
-      '<div class="gc-top">' + plate(v.vno) + (v.stray ? '<span class="badge stale">Not in the Calling Sheet</span>' : catBadge(v)) +
-        '<span class="gc-sp" style="--c:' + st[2] + '"><i></i>' + esc(x.st === 'move' ? g.sp + ' km/h' : x.st === 'stand' ? 'Standing' + (g.on === 1 ? ', engine on' : '') : 'Old signal') + '</span></div>' +
-      '<div class="gc-at">' + ICO.pin + '<b>' + esc(gpsPlace(g) || g.ll.join(', ')) + '</b><small>' + esc(gpsAgo(g)) + (g.fuel != null ? ' · fuel ' + g.fuel + '%' : '') + '</small></div>' +
-      (v.stray ? '' : '<div class="gc-l"><span>Calling Sheet</span><b>' + esc(v.cur || 'no location') + '</b>' + (v.callTime ? ' · ' + esc(shortTime(v.callTime)) : '') + '</div>' +
-        (x.off > 40 ? '<div class="gps-w">⚠ ' + x.off + ' km from the place in the sheet</div>' : '') +
-        (v.from || v.to ? '<div class="gc-l"><span>Route</span>' + esc((v.from || '?') + ' → ' + (v.to || '?')) + (v.item ? ' · ' + esc(v.item) : '') + '</div>' : '') +
-        '<div class="gc-l gc-d">' + driverHtml(v) + '<span class="tag-caller">' + esc(v.callerName) + '</span></div>') +
-      '<div class="gps-b">' + (gpsOf(v) ? '<button type="button" class="btn sm navy" data-gfly="' + esc(v.vno) + '">Show on the map</button>' : '') +
-      '<button type="button" class="btn sm" data-gfplay="' + esc(v.vno) + '">Play Back</button>' +
-      '<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + g.ll.join(',') + '">Google Maps</a></div></article>';
+    const v = x.v, g = x.g, st = GSTATE.find(s => s[0] === x.st), sub = [v.stray ? 'Not in the Calling Sheet' : CAT[v.cat].label, g.fuel != null ? 'fuel ' + g.fuel + '%' : '', gpsAgo(g)].filter(Boolean).join(' · ');
+    return '<article class="gcard g-' + x.st + '" tabindex="0" ' + (gpsOf(v) ? 'data-gfly' : v.stray ? 'data-gfplay' : 'data-v') + '="' + esc(v.vno) + '">' +
+      '<div class="gc-top">' + plate(v.vno) + '<span class="gc-sp" style="--c:' + st[2] + '"><i></i>' + esc(x.st === 'move' ? g.sp + ' km/h' : x.st === 'stand' ? (g.on === 1 ? 'Engine on' : 'Standing') : 'Old signal') + '</span></div>' +
+      '<div class="gc-at">' + ICO.pin + '<b>' + esc(gpsPlace(g) || g.ll.join(', ')) + '</b></div>' +
+      '<div class="gc-l"><small>' + esc(sub) + '</small><button type="button" class="gc-pb" data-gfplay="' + esc(v.vno) + '" title="Play Back" aria-label="Play Back of ' + esc(v.vno) + '">▶</button></div>' +
+      (x.off > 40 ? '<div class="gps-w">⚠ ' + x.off + ' km from the sheet’s place</div>' : '') + '</article>';
   }
+  /** the open vehicle's card stands out */
+  const gpsMark = () => { const gp = MAPS.gpsMap && MAPS.gpsMap.gp; $$('#boardList .gcard').forEach(c => c.classList.toggle('on', !!gp && (c.dataset.gfly || c.dataset.gfplay || c.dataset.v) === gp.no)); };
   function renderGpsBoard() {
     const G = S.gps, f = S.f, list = $('#boardList'), tiles = $('#kpis'), line = $('#resultLine');
     loadGps();
     // the minute is in it: "2 min ago" goes on counting
     const key = ['gps', S.ver, f.caller, f.q, S.gfil, G.at, G.err, !!S.auth.token, S.vehicles.length, Math.floor(Date.now() / 60000)].join('|');
-    if (G.at) { const h = callerChipsHtml(Object.keys(G.by).map(no => S.byVno[no] || gpsStray(no))), el = $('#callerChips'); if (el.innerHTML !== h) el.innerHTML = h; }
     if (key === S.boardKey) return;
     S.boardKey = key;
     if (!G.at) {
@@ -4192,16 +4192,20 @@
     const q = norm(f.q), all = Object.keys(G.by).map(no => { const v = S.byVno[no] || gpsStray(no), g = G.by[no]; return { v: v, g: g, st: gpsState(g), off: gpsOff(v, g) }; })
       .filter(x => (!f.caller || x.v.callerName === f.caller) && (!q || rqHit(x.v, q) || norm(gpsPlace(x.g)).includes(q)));
     const is = { move: x => x.st === 'move', stand: x => x.st === 'stand', old: x => x.st === 'old', far: x => x.off > 40 };
-    const tile = (k, t, c) => { const n = k ? all.filter(is[k]).length : all.length; return '<button type="button" class="kpi' + (k ? '' : ' total') + (S.gfil === k ? ' on' : '') + (n ? '' : ' zero') + '" data-gfil="' + k + '" style="--c:' + c + '"><span class="k-lbl">' + t + '</span><span class="k-n">' + n + '</span></button>'; };
-    tiles.innerHTML = tile('', 'Live GPS', 'var(--orange)') + GSTATE.map(s => tile(s[0], s[1], s[2])).join('') + tile('far', 'Not where the sheet says', '#dc2626');
+    const tile = (k, t, c, tip) => { const n = k ? all.filter(is[k]).length : all.length; return '<button type="button" class="kpi' + (k ? '' : ' total') + (S.gfil === k ? ' on' : '') + (n ? '' : ' zero') + '" data-gfil="' + k + '" title="' + (tip || t) + '" style="--c:' + c + '"><span class="k-lbl">' + t + '</span><span class="k-n">' + n + '</span></button>'; };
+    tiles.innerHTML = tile('', 'All', 'var(--orange)') + GSTATE.map(s => tile(s[0], s[3] || s[1], s[2], s[1])).join('') + tile('far', 'Not at sheet place', '#dc2626', 'More than 40 km from where the Calling Sheet says');
     const xs = all.filter(x => !S.gfil || is[S.gfil](x)).sort((a, b) => a.v.vno.localeCompare(b.v.vno));
-    line.innerHTML = '<span>📡 <b>' + xs.length + '</b> vehicle' + (xs.length === 1 ? '' : 's') + (f.caller ? ' · caller <b>' + esc(f.caller) + '</b>' : '') + (f.q ? ' · “' + esc(f.q) + '”' : '') +
-      ' · read <b>' + clock(new Date(G.at)) + '</b>' + (G.err ? ' · <b class="gps-w">not renewed: ' + esc(G.err) + '</b>' : '') + '</span>' +
-      (f.caller || f.q || S.gfil ? ' <button type="button" class="btn link sm" data-gclear>Show all</button>' : '');
+    // the callers as one small box; it is left alone while it is open, only the words beside it change
+    const mine = Object.keys(G.by).map(no => S.byVno[no]).filter(Boolean), opt = (k, t, n) => '<option value="' + esc(k) + '"' + (f.caller === k ? ' selected' : '') + '>' + esc(t) + ' (' + n + ')</option>';
+    const pick = '<select data-gcaller aria-label="Caller">' + opt('', 'All callers', Object.keys(G.by).length) + S.callers.map(c => opt(c, c, mine.filter(v => v.callerName === c).length)).join('') + '</select>';
+    if (line.dataset.pick !== pick || !line.querySelector('[data-gcaller]')) { line.innerHTML = '<span data-gl></span>' + pick; line.dataset.pick = pick; }
+    line.querySelector('[data-gl]').innerHTML = (f.caller || f.q || S.gfil ? '<button type="button" class="btn link sm" data-gclear>' + (f.q ? '“' + esc(f.q) + '” ✕ ' : '') + 'Show all</button> ' : '') +
+      (G.err ? '<b class="gps-w" title="' + esc(G.err) + '">⚠ not renewed since ' + clock(new Date(G.at)) + '</b>' : '<i>read <b>' + clock(new Date(G.at)) + '</b></i>');
     list.innerHTML = !xs.length ? '<div class="empty"><b>No vehicle with live GPS here</b>' + (f.caller ? 'None of ' + esc(f.caller) + '’s vehicles. ' : '') + 'Tap “Show all”.</div>'
       : GSTATE.map(s => { const g = xs.filter(x => x.st === s[0]), id = 'gps:' + s[0]; return !g.length ? '' : '<section class="group' + (S.closed.has(id) ? ' closed' : '') + '">' +
         '<button type="button" class="g-head" data-group="' + id + '" style="--c:' + s[2] + '"><span class="sw"></span><h3>' + s[1] + '</h3><span class="n">' + g.length + '</span>' + ICO.chev + '</button>' +
         '<div class="g-body gcards">' + g.map(gpsCard).join('') + '</div></section>'; }).join('');
+    gpsMark();
     gpsBoardMap(xs.map(x => x.v).filter(gpsOf));   // not heard of for a day: only its card
   }
   /** the map over the cards: the same vehicles = only their places move (not under an open window), others = drawn anew */
@@ -4211,12 +4215,13 @@
     if (!vs.length) return;
     let m = MAPS.gpsMap;
     if (m && m.sig === sig && m.map.getContainer().clientWidth && m.wide === m.map.getContainer().clientWidth) { m.vs = vs; gpsMarks('gpsMap'); return; }
-    try { m = await mapFor('gpsMap'); } catch (e) { $('#gpsMap').innerHTML = '<div class="mp-loading">The map could not load — the list below is complete.</div>'; return; }
+    try { m = await mapFor('gpsMap'); } catch (e) { $('#gpsMap').innerHTML = '<div class="mp-loading">The map could not load — the list is complete.</div>'; return; }
     if (S.view !== 'board' || S.btab !== 'gps' || seq !== S.gmapSeq) { m.sig = ''; return; }   // a newer drawing of it is on its way
     m.sig = sig; m.wide = m.map.getContainer().clientWidth;
     truckMarks(m, vs);
     const pts = [];
     m.trucks.eachLayer(l => pts.push([l.getLatLng().lat, l.getLatLng().lng]));
+    m.padX = 48; m.padB = window.innerWidth <= 760 ? 125 : 30;   // a phone: the strip of cards is over the map's foot
     mapFit(m, pts, sig, false);
     declutterSoon(m);
   }
@@ -4914,7 +4919,7 @@
     m.fit = key;
     const cut = (xs, p) => xs.slice().sort((a, b) => a - b)[Math.min(xs.length - 1, Math.max(0, Math.round((xs.length - 1) * p)))];
     const lat = pts.map(p => p[0]), lng = pts.map(p => p[1]), edge = trim !== false && pts.length > 12 ? 0.06 : 0;
-    m.map.fitBounds([[cut(lat, edge), cut(lng, edge)], [cut(lat, 1 - edge), cut(lng, 1 - edge)]], { paddingTopLeft: [30, 72], paddingBottomRight: [30, 30], maxZoom: 9 });   // room on top for the hub box / pins
+    m.map.fitBounds([[cut(lat, edge), cut(lng, edge)], [cut(lat, 1 - edge), cut(lng, 1 - edge)]], { paddingTopLeft: [m.padX || 30, 72], paddingBottomRight: [m.padX || 30, m.padB || 30], maxZoom: 9 });   // room on top for the hub box / pins
   }
 
   /** Route tab on the map, like Google Maps: every route along its real road. Pick a route to see it alone with its
@@ -5037,11 +5042,13 @@
   function gpTall(m, on) {
     const el = m.map.getContainer(), h = el.clientHeight;
     el.classList.toggle('mp-open', on);
+    if (m === MAPS.gpsMap) { $('#gpsMapWrap').classList.toggle('open', on); gpsMark(); }
     if (el.clientHeight !== h) m.map.invalidateSize({ pan: false });
     if (on && !el.classList.contains('mp-full')) mapToTop(el);
   }
   /** the page to the map, when part of it is outside the screen */
   function mapToTop(el) {
+    if (document.body.classList.contains('gps-fit')) return;   // it fills the screen already
     const r = el.getBoundingClientRect(), head = $('.top').offsetHeight || 96;
     if (r.top < head || r.bottom > window.innerHeight - (IS_PHONE ? 0 : 8)) window.scrollTo({ top: r.top + window.scrollY - head - 8, behavior: 'smooth' });
   }
@@ -5095,6 +5102,72 @@
       '<span class="gp-t" title="' + (g.sp >= 3 ? 'Moving' : 'Standing') + ' since"><small>' + (gpsFresh(g) ? (g.sp >= 3 ? 'Moving' : 'Standing') : 'Last seen') + '</small><span data-gpsince>' + esc(gpSince(g)) + '</span></span>' +
       '<button type="button" class="gp-x" data-gclose aria-label="Close">✕</button></div>';
   };
+  /* ---- Last Refuelling (v123), over the fuel level: the newest of the fillings passed in the Diesel Approval System and
+     the ones written in the pump sheet. That system takes 4–6 s to answer, so it is asked only for the vehicle whose panel
+     is open; the answer is kept on this device — there at once the next time — and asked for again after 10 minutes. ---- */
+  const FILLS = store.get('vpt_fills', {}), fillAsk = {};
+  const istDay = t => Math.floor((t + 19800000) / 864e5);
+  const istText = (t, day) => { const d = new Date(t + 19800000), h = d.getUTCHours(); return d.getUTCDate() + ' ' + MON[d.getUTCMonth()] + (day ? '' : ', ' + (h % 12 || 12) + ':' + String(d.getUTCMinutes()).padStart(2, '0') + (h < 12 ? ' AM' : ' PM')); };
+  function fillList(j) {
+    const one = r => {
+      const x = { t: Date.parse(r.sortAt || r.dispensedAt || r.createdAt), l: +r.actualLiters, km: +r.odometerKm || 0 };
+      if (!(x.t > 0) || x.t > Date.now() + 864e5 || !(x.l > 0)) return null;
+      if (r.isPump) { x.day = 1; x.pump = String(r.pumpName || ''); return x; }   // the pump sheet: a date without a time
+      if (r.isBackDate) x.day = 1;
+      return Object.assign(x, { id: String(r.id || ''), drv: String(r.driverName || ''), rate: +r.ratePerLiter || 0, amt: +r.amount || 0 });
+    };
+    const a = (j.rows || []).map(one).filter(Boolean), p = (j.pumpRows || []).map(one).filter(Boolean);
+    // one filling written in both places counts once
+    const twice = x => a.some(y => Math.abs(istDay(x.t) - istDay(y.t)) < 2 && Math.abs(x.l - y.l) < 0.6 && x.km && y.km && Math.abs(x.km - y.km) < 15);
+    // the newest first; two on one day: by their km when one of them has no time
+    return a.concat(p.filter(x => !twice(x))).sort((x, y) => istDay(y.t) - istDay(x.t) || ((x.day || y.day) && x.km && y.km && Math.abs(x.km - y.km) < 2000 ? y.km - x.km : y.t - x.t)).slice(0, 4);
+  }
+  async function loadFills(no, again) {
+    const a = fillAsk[no] = fillAsk[no] || {}, old = FILLS[no], now = Date.now();
+    if (!CFG.DIESEL_URL || a.busy || (!again && (old && now - old.at < 6e5 || now - (a.failed || 0) < 6e4))) return;
+    const ask = async q => {
+      const r = await fetchWithTimeout(CFG.DIESEL_URL + '?' + q, {}, 30000), j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'no answer');
+      return j;
+    };
+    a.busy = true; a.failed = 0;
+    fillShow(no);
+    try {
+      const list = fillList(await ask('action=history&limit=4&fuelType=Diesel&withPump=1&vehicle=' + encodeURIComponent(no))), x = list[0];
+      const same = x && x.id && old && old.list.find(y => y.id === x.id);
+      if (same && same.pump) x.pump = same.pump;
+      FILLS[no] = { at: Date.now(), list: list };
+      fillShow(no);
+      if (x && x.id && !x.pump) await ask('action=get&id=' + encodeURIComponent(x.id)).then(j => { x.pump = String(j.row && j.row.pumpLocation || '').trim(); }).catch(() => {});   // at which pump: only there
+      const keep = Object.keys(FILLS).sort((p, q) => FILLS[q].at - FILLS[p].at);
+      keep.slice(60).forEach(k => { delete FILLS[k]; });
+      store.set('vpt_fills', FILLS);
+    } catch (e) { a.failed = Date.now(); }
+    a.busy = false;
+    fillShow(no);
+  }
+  function fillHtml(no, g) {
+    if (!CFG.DIESEL_URL) return '';
+    const f = FILLS[no], a = fillAsk[no] || {}, x = f && f.list[0];
+    const box = (right, body, cls) => '<div class="gp-refuel' + (cls || '') + '"><div class="gr-h">' + GP_ICO.fuel + '<b>Last Refuelling</b><span>' + right + '</span></div>' + body + '</div>';
+    if (!x) {
+      if (a.failed) return box('', '<p>The diesel system did not answer. <button type="button" data-gfill>Try again</button></p>');
+      if (f && !a.busy) return box('', '<p>No diesel filling found for this vehicle.</p>');
+      return box('<small>reading…</small>', '<div class="gp-grid"><i></i><i></i><i></i></div>', ' wait');
+    }
+    const ago = istDay(Date.now()) - istDay(x.t), since = g && g.odo && x.km ? Math.round(g.odo - x.km) : -1;
+    const cells = [[istText(x.t, x.day), ago < 1 ? 'today' : ago === 1 ? 'yesterday' : ago + ' days ago']];
+    if (x.km) cells.push([tkm(x.km) + ' Kms', 'Odometer then']);
+    if (since >= 0 && since < 6000) cells.push([tkm(since) + ' Kms', 'Driven since']);   // more: the km was written wrong
+    const line = [x.pump && '<b>' + esc(x.pump) + '</b>', x.drv && esc(x.drv), x.amt && '₹' + tkm(x.amt) + (x.rate ? ' (₹' + x.rate + '/L)' : '')].filter(Boolean).join(' · ');
+    const old = Date.now() - f.at > 12e5 && !a.busy ? ' · read ' + istText(f.at) : '';
+    return box(+x.l.toFixed(2) + ' L', '<div class="gp-grid">' + cells.map(c => '<div><b>' + c[0] + '</b><small>' + c[1] + '</small></div>').join('') + '</div>' + (line ? '<p>' + line + '</p>' : '') +
+      (f.list.length > 1 || old ? '<small>' + (f.list.length > 1 ? 'Before: ' + f.list.slice(1).map(y => istText(y.t, 1) + ' – ' + +y.l.toFixed(2) + ' L').join(' · ') : '') + old + '</small>' : ''));
+  }
+  const fillShow = no => Object.values(MAPS).forEach(m => {
+    const e = m.gp && m.gp.no === no && m.gp.mode === 'info' && m.map.getContainer().querySelector('[data-gpf]');
+    if (e) e.innerHTML = fillHtml(no, S.gps.by[no]);
+  });
   const gpLive = (v, g) => {
     // what Tata does not give for a vehicle is left out, and named in one small line
     const lit = g.lit != null ? g.lit : g.tank && g.fuel != null ? Math.round(g.tank * g.fuel / 100) : null, u = (x, s) => (x == null ? null : esc(x + s));
@@ -5102,12 +5175,12 @@
     const miss = all.filter(x => x[0] == null && x[1] !== 'Speed').map(x => x[1]);
     const bar = (ic, name, pct, l, c) => (pct == null ? '' : '<div class="gp-fuel">' + ic + '<b>' + name + '</b><span>' + (l == null ? '' : '<i>' + l + '</i> / ' + g.tank + 'L &nbsp; ') + '<i>' + pct + '%</i></span></div><div class="gp-bar' + c + (pct < 15 ? ' low' : '') + '"><i style="width:' + pct + '%"></i></div>');
     return '<h4>Live Vehicle Information <small>' + esc(gpsAgo(g)) + '</small></h4><div class="gp-grid">' + all.filter(x => x[0] != null).map(x => '<div><b>' + x[0] + '</b><small>' + x[1] + '</small></div>').join('') + '</div>' +
-      bar(GP_ICO.fuel, 'Primary Fuel Level', g.fuel, g.tank ? lit : null, '') + bar(GP_ICO.drop, 'DEF Level', g.def, null, ' def') +
+      '<div data-gpf>' + fillHtml(v.vno, g) + '</div>' + bar(GP_ICO.fuel, 'Primary Fuel Level', g.fuel, g.tank ? lit : null, '') + bar(GP_ICO.drop, 'DEF Level', g.def, null, ' def') +
       (miss.length ? '<p class="gp-none">Not received for this vehicle: ' + miss.join(', ') + '</p>' : '');
   };
   const gpAddr = (m, v, g) => {
     const off = v.stray ? 0 : gpsOff(v, g);
-    return GP_ICO.pin + '<div><b>' + esc(gpsPlace(g)) + '</b><span data-gpaddr>' + esc(addrMem[addrKey(g.ll)] || '') + '</span>' + (off > 40 ? '<span class="gps-w">⚠ Calling Sheet says ' + esc(v.cur) + ' — ' + off + ' km from here</span>' : '') + '</div>';
+    return GP_ICO.pin + '<div><b>' + esc(gpsPlace(g)) + '</b><span data-gpaddr>' + esc(addrMem[addrKey(g.ll)] || '') + '</span><a class="gp-gm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + g.ll.join(',') + '">Google Maps ↗</a>' + (off > 40 ? '<span class="gps-w">⚠ Calling Sheet says ' + esc(v.cur) + ' — ' + off + ' km from here</span>' : '') + '</div>';
   };
   function gpDraw(m) {
     const b = gpBox(m), no = m.gp.no, v = gpsV(no), g = S.gps.by[no];
@@ -5122,7 +5195,7 @@
       '<div class="gp-live" data-gpl>' + gpLive(v, g) + '</div><div class="gp-live gp-st" data-gpst></div>' +
       (v.stray ? '' : '<div class="gp-sheet"><span>Calling Sheet</span> <b>' + esc(v.cur || 'no location') + '</b>' + (v.from || v.to ? ' · ' + esc((v.from || '?') + ' → ' + (v.to || '?')) : '') + (v.callerName ? ' · ' + esc(v.callerName) : '') + '</div>') +
       '</div><div class="gp-foot"><button type="button" data-gnear>Nearby</button><button type="button" data-gtrack>Track Route</button><button type="button" data-gplay>Play Back</button>' + (v.stray ? '' : '<button type="button" data-gdet>Detail</button>') + '</div>';
-    gpAddress(m); gpStat(m, true);
+    gpAddress(m); gpStat(m, true); loadFills(no);
   }
   /** the panel's live parts again (a new reading came); what is typed in it stays */
   function gpRefresh(m) {
@@ -5135,7 +5208,7 @@
     b.querySelector('[data-gph]').innerHTML = gpHead(m);
     b.querySelector('[data-gpl]').innerHTML = gpLive(v, g);
     b.querySelector('[data-gpa]').innerHTML = gpAddr(m, v, g);
-    gpAddress(m); gpRing(m); gpStat(m);
+    gpAddress(m); gpRing(m); gpStat(m); loadFills(m.gp.no);
   }
   setInterval(() => Object.values(MAPS).forEach(m => { const g = m.gp && S.gps.by[m.gp.no], s = g && !document.hidden && m.map.getContainer().querySelector('[data-gpsince]'); if (s) s.textContent = gpSince(g); }), 1000);
   /* the address of the open vehicle's point, from OpenStreetMap (only the point is sent, not whose it is) */
@@ -5200,6 +5273,7 @@
     if (on('[data-gtrack]')) { openTrack(m, gp.no, 'track'); return; }
     if (on('[data-gplay]')) { openTrack(m, gp.no, 'play'); return; }
     if (on('[data-gdet]')) { openDetail(gp.no); return; }
+    if (on('[data-gfill]')) { loadFills(gp.no, true); return; }
     const o = on('[data-gother]'), s = on('[data-pstop]'), d = on('[data-pgo]'), r = on('[data-prng]');
     if (o) { openGps(m, o.dataset.gother); flyToTruck(m, o.dataset.gother); return; }
     if (on('[data-pplay]')) { playOn(m, !gp.on); return; }
@@ -6752,13 +6826,14 @@
     // Board: All vehicles ⇄ Live GPS
     $('#boardSeg').addEventListener('click', e => { const b = e.target.closest('[data-btab]'); if (b && b.dataset.btab !== S.btab) { S.btab = b.dataset.btab; S.gfil = ''; renderAll(); } });
     $('#kpis').addEventListener('click', e => { const b = e.target.closest('[data-gfil]'); if (b) { S.gfil = S.gfil === b.dataset.gfil ? '' : b.dataset.gfil; renderBoard(); } });
+    $('#resultLine').addEventListener('change', e => { if (e.target.matches('[data-gcaller]')) setCaller(e.target.value); });
     $('#resultLine').addEventListener('click', e => { if (e.target.closest('[data-gclear]')) { S.gfil = ''; S.f.q = ''; $('#q').value = ''; S.f.caller = ''; store.set(K.caller, ''); renderAll(); } });
     $('#boardList').addEventListener('click', e => {
       if (e.target.closest('a')) return;
       if (e.target.closest('[data-glogin]')) { openLogin(); return; }
       const fly = e.target.closest('[data-gfly]');
       const pb = e.target.closest('[data-gfplay]');
-      if (fly || pb) { gpsGo(fly ? fly.dataset.gfly : pb.dataset.gfplay, fly ? '' : 'play'); return; }   // a card's "Show on the map" / "Play Back"
+      if (fly || pb) { gpsGo(pb ? pb.dataset.gfplay : fly.dataset.gfly, pb ? 'play' : ''); return; }   // a Live GPS card / its ▶
       const g = e.target.closest('[data-group]');
       if (g) {
         const id = g.dataset.group;
@@ -6773,6 +6848,7 @@
     });
     $('#boardList').addEventListener('keydown', e => {
       if (e.key === 'Enter' && e.target.matches('.vrow, .gcard[data-v]')) openDetail(e.target.dataset.v);
+      else if (e.key === 'Enter' && e.target.matches('.gcard')) e.target.click();
     });
 
     // programs view

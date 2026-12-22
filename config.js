@@ -45,6 +45,10 @@ window.VPT_CONFIG = {
 
   APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwnifG3RsawGDBd7jYMywoNM75vWDlP6SgTRK_ceLdHr1tbhwX476fTyPoUeTJ1y53d/exec",
 
+  // Diesel Approval System (diesel-form.vercel.app): "Last Refuelling" in a vehicle's live GPS panel. Its answer for one
+  // vehicle has the approved fillings and the ones written in the pump sheet; it is only read. "" = not shown
+  DIESEL_URL: "https://script.google.com/macros/s/AKfycbybGePj0rLOxG_xdK-XjXtipxm_izdiozm9rgWbKTsY7L7XbFhSrzgs86JNCWvxO-0ipw/exec",
+
   REFRESH_SECONDS: 15,  // check the Google Sheet for changes every N seconds (live sync)
   PROGRAM_DAYS: 3,      // programs older than this are not shown
 

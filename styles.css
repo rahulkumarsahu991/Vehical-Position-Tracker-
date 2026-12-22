@@ -2177,29 +2177,74 @@ body.map-full .view { animation: none; transform: none; }   /* a transformed par
 .bseg[hidden] { display: none; }
 .bseg button { font-size: 15px; padding: 8px 16px; }
 .gdot { width: 9px; height: 9px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, .2); flex: none; }
-#view-board.is-gps .tb-right, #view-board.is-gps .filters { display: none; }
-#view-board.is-gps .search { flex-basis: 100%; }
-#view-board.is-gps .kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.mp-map.gps-map:not(.mp-full) { height: clamp(300px, 46vh, 460px); }
-@media (max-width: 760px) { .mp-map.gps-map:not(.mp-full) { height: clamp(230px, 34vh, 320px); min-height: 0; } }
-.gcards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 10px; align-items: stretch; }
-.gcard { display: flex; flex-direction: column; gap: 5px; min-width: 0; background: var(--card); border: 1px solid var(--line); border-top: 4px solid #2563eb; border-radius: 12px; padding: 10px 13px 12px; box-shadow: var(--shadow); }
-.gcard[data-v] { cursor: pointer; }
-.gcard[data-v]:hover { border-color: #c5c9db; border-top-color: #2563eb; }
-.gcard.g-move, .gcard.g-move[data-v]:hover { border-top-color: #16a34a; }
-.gcard.g-old, .gcard.g-old[data-v]:hover { border-top-color: #d97706; }
-.gc-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
-.gc-sp { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--c); white-space: nowrap; }
-.gc-sp i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
-.gc-at { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 7px; }
-.gc-at .ico { width: 17px; height: 17px; align-self: center; color: var(--orange); flex: none; }
-.gc-at b { font: 700 21px/1.2 var(--cond); letter-spacing: .3px; }
-.gc-at small { font-size: 12.5px; color: var(--muted); }
-.gc-l { font-size: 13.5px; color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
-.gc-l > span:first-child:not(.drv):not(.nodrv) { color: var(--muted); font-size: 12px; margin-right: 6px; }
-.gc-d { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
-.gc-d .tag-caller { margin-left: auto; font-size: 12.5px; color: var(--muted); }
-.gcard .gps-b { margin-top: auto; padding-top: 6px; }
+@media (min-width: 761px) and (max-width: 1140px) { .top .brand { flex: none; } .top .brand-txt, .top #callsBtn .lbl { display: none; } }   /* the name lay over the menu: the logo and the phone sign alone */
+/* Live GPS fills the screen: one thin line on top (tabs, counts, caller), small cards at the side, the rest is the map */
+#view-board.is-gps .callers, #view-board.is-gps .toolbar, #view-board.is-gps .filters { display: none; }
+@media screen {
+  body.gps-fit { height: 100vh; height: 100dvh; min-height: 0; display: flex; flex-direction: column; }
+  .gps-fit .top { flex: none; }
+  .gps-fit main { flex: 1 1 auto; min-height: 430px; width: 100%; max-width: none; padding: 9px 12px 10px; display: flex; }
+  #view-board.is-gps { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template: "seg kpis line" auto "list map map" minmax(0, 1fr) / 286px minmax(0, 1fr) auto; gap: 8px 10px; }
+}
+.is-gps #boardSeg { grid-area: seg; margin: 0; align-self: center; flex-wrap: nowrap; }
+.is-gps #boardSeg button { flex: 1; justify-content: center; font-size: 13.5px; padding: 6px 9px; white-space: nowrap; }
+.is-gps #kpis { grid-area: kpis; margin: 0; display: flex; gap: 6px; align-items: center; overflow-x: auto; scrollbar-width: none; }
+.is-gps #kpis::-webkit-scrollbar { display: none; }
+.is-gps .kpi { flex: none; flex-direction: row; align-items: center; gap: 7px; min-height: 0; padding: 6px 11px 6px 13px; border-radius: 9px; }
+.is-gps .kpi .k-lbl { font-size: 12.5px; font-weight: 600; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.is-gps .kpi .k-n { font-size: 18px; margin: 0; }
+.is-gps #resultLine { grid-area: line; margin: 0; flex-wrap: nowrap; white-space: nowrap; }
+.is-gps #resultLine i { font-style: normal; }
+.is-gps #resultLine select { border: 1px solid var(--line); border-radius: 9px; background: var(--card); padding: 6px 8px; font-weight: 600; font-size: 13.5px; color: var(--ink); }
+.is-gps #gpsMapWrap { grid-area: map; margin: 0; min-width: 0; min-height: 0; }
+.mp-map.gps-map:not(.mp-full) { height: 100%; min-height: 0; }
+.is-gps #boardList { grid-area: list; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 5px 2px 0; scrollbar-width: thin; }
+.is-gps #gpsMapWrap[hidden] ~ #boardList { grid-column: 1 / -1; }
+.is-gps .group { margin-bottom: 8px; }
+.is-gps .g-head { top: 0; padding: 3px 2px 5px; gap: 7px; }
+.is-gps .g-head .sw { width: 9px; height: 9px; }
+.is-gps .g-head h3 { font-size: 14px; }
+.is-gps .g-head .n { font-size: 11.5px; padding: 0 7px; }
+.gcards { gap: 6px; }
+.gcard { position: relative; min-width: 0; background: var(--card); border: 1px solid var(--line); border-left: 4px solid #2563eb; border-radius: 10px; padding: 7px 8px 6px 9px; cursor: pointer; }
+.gcard:hover { background: #f8f9fd; }
+.gcard.g-move { border-left-color: #16a34a; }
+.gcard.g-old { border-left-color: #d97706; }
+.gcard.on { background: #eef1ff; border-color: #6f7fe0; box-shadow: 0 0 0 1px #6f7fe0; }
+.gc-top { display: flex; align-items: center; gap: 6px; }
+.gc-top .plate { font-size: 13px; }
+.gc-top .plate i { width: 4px; }
+.gc-top .plate span { padding: 3px 5px 2px; }
+.gc-sp { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: var(--c); white-space: nowrap; }
+.gc-sp i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.gc-at { display: flex; align-items: center; gap: 4px; margin-top: 4px; min-width: 0; }
+.gc-at .ico { width: 14px; height: 14px; color: var(--orange); flex: none; }
+.gc-at b { font: 700 15.5px/1.2 var(--cond); letter-spacing: .3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-l { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.gc-l small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted); }
+.gc-pb { flex: none; width: 26px; height: 22px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--navy); font-size: 9px; }
+.gcard .gps-w { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 761px) and (max-width: 1239px) {
+  #view-board.is-gps { grid-template: "seg line line" auto "kpis kpis kpis" auto "list map map" minmax(0, 1fr) / 262px minmax(0, 1fr) auto; }
+  .is-gps #resultLine { justify-content: flex-end; }
+}
+/* a phone: the cards are a strip over the foot of the map; an open vehicle's panel takes its place */
+@media (max-width: 760px) {
+  .gps-fit main { padding: 7px 8px 8px; }
+  #view-board.is-gps { grid-template: "seg line" auto "kpis kpis" auto "map map" minmax(0, 1fr) / minmax(0, 1fr) auto; gap: 7px; }
+  .is-gps #boardSeg button { font-size: 13px; padding: 6px 5px; gap: 4px; }
+  .is-gps #resultLine i { display: none; }
+  .is-gps #resultLine select { max-width: 124px; }
+  .is-gps .kpi { padding: 5px 10px 5px 12px; }
+  .is-gps #gpsMapWrap:not([hidden]) ~ #boardList { grid-area: map; align-self: end; z-index: 4; display: flex; gap: 7px; overflow-x: auto; overflow-y: hidden; padding: 6px 8px 9px; scroll-snap-type: x proximity; scrollbar-width: none; }
+  .is-gps #gpsMapWrap:not([hidden]) ~ #boardList::-webkit-scrollbar { display: none; }
+  .is-gps #gpsMapWrap.open:not([hidden]) ~ #boardList, body.map-full .is-gps #gpsMapWrap ~ #boardList { display: none; }
+  .is-gps #gpsMapWrap:not([hidden]) ~ #boardList .group { display: contents; }
+  .is-gps #gpsMapWrap:not([hidden]) ~ #boardList .g-head { display: none; }
+  .is-gps #gpsMapWrap:not([hidden]) ~ #boardList .g-body { display: flex; gap: 7px; }
+  .is-gps #gpsMapWrap:not([hidden]) ~ #boardList .gcard { width: 212px; flex: none; scroll-snap-align: start; box-shadow: 0 3px 12px rgba(16, 24, 40, .22); }
+  .is-gps #gpsMapWrap:not(.open) .gps-map:not(.mp-full) .leaflet-bottom { bottom: 104px; }
+}
 b.gps-w { font-size: inherit; }
 
 /* ---- one vehicle on a map (v120): the search box in the map, the vehicle's panel, Track Route / Play Back ---- */
@@ -2274,6 +2319,20 @@ b.gps-w { font-size: inherit; }
 .gp-bar i { display: block; height: 100%; background: #3f5fd0; border-radius: 9px; }
 .gp-bar.def i { background: #1f9d8f; }
 .gp-bar.low i { background: #dc2626; }
+.gp-gm { display: block; width: max-content; margin-top: 3px; font-size: 12px; font-weight: 600; color: #1a56c4; text-decoration: none; }
+/* Last Refuelling, over the fuel level */
+.gp-refuel { margin-top: 11px; padding: 9px 11px 10px; border-radius: 11px; background: linear-gradient(135deg, #fff6e9, #ffeed6); border: 1px solid #f8d9ae; }
+.gr-h { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; color: #9a4b00; }
+.gr-h .ico { width: 20px; height: 20px; }
+.gr-h b { font-weight: 700; font-size: 13.5px; }
+.gr-h span { margin-left: auto; font: 800 17px/1 var(--font); color: #c2570c; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gr-h span small { font: 500 12px var(--font); color: #9a6a3a; }
+.gp-refuel .gp-grid b { font-size: 13px; }
+.gp-refuel p { margin: 7px 0 0; font-size: 12.5px; color: #4a3a2a; }
+.gp-refuel > small { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px dashed #efcfa3; font-size: 11.5px; color: #80613d; }
+.gp-refuel p button { margin-left: 4px; border: 1px solid #f3b979; background: #fff; color: #8a4504; border-radius: 999px; padding: 4px 11px; font: 600 12.5px var(--font); }
+.gp-refuel.wait { min-height: 122px; }
+.gp-refuel.wait .gp-grid i { height: 30px; border-radius: 7px; background: rgba(194, 87, 12, .1); }
 .gp-none { margin: 9px 0 0; font-size: 11.5px; color: #6b7088; }
 .gp-st { border-top: 1px solid var(--line-2); }
 .gp-st:empty { display: none; }
@@ -2357,10 +2416,8 @@ b.gps-w { font-size: inherit; }
 /* Track Route / Play Back: only that vehicle's way on the map */
 .mp-play .leaflet-marker-pane > .mk:not(.tk), .mp-play .leaflet-overlay-pane path:not(.tk), .mp-play .leaflet-tooltip-pane { display: none; }
 
-.mp-map.gps-map.mp-open:not(.mp-full) { height: clamp(520px, 76vh, 800px); }
 @media (max-width: 760px) {
-  .mp-map.gps-map.mp-open:not(.mp-full) { height: 80vh; height: 80svh; }
-  .mp-gp { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 58%; border-radius: 16px 16px 0 0; }
+  .mp-gp { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 62%; border-radius: 16px 16px 0 0; }
   .mp-find { max-width: none; }
   .gp-foot { padding-bottom: 9px; }
   .gp-foot button { padding: 9px 2px; }
