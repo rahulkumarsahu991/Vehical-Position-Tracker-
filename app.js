@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v121';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v122';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -74,6 +74,10 @@
       '<rect class="t-shine" x="2.5" y="3.4" width="17.5" height="2.2" rx="1.1"/><path class="t-cab" d="M22.4 5.2h6.1l4.4 5V14h-10.5z"/>' +
       '<path class="t-win" d="M24 6.7h4l2.6 3.1H24z"/><circle class="t-light" cx="32.3" cy="12" r="1"/><rect class="t-base" x="1" y="12.8" width="31.9" height="2.1" rx="1"/>' +
       '<circle class="t-wheel" cx="7" cy="16" r="2.8"/><circle class="t-wheel" cx="26.6" cy="16" r="2.8"/></svg>',
+    // the same lorry from above, nose up: on the maps it is turned the way it goes
+    top: '<svg class="truck-top" viewBox="0 0 20 46" aria-hidden="true"><path class="p-edge" d="M5.2 1h9.6a4 4 0 0 1 3.9 4v38a2.2 2.2 0 0 1-2.2 2.2h-13A2.2 2.2 0 0 1 1.3 43V5a4 4 0 0 1 3.9-4z"/>' +
+      '<path class="p-dark" d="M.2 7h1.6v3.4H.2zM18.2 7h1.6v3.4h-1.6zM8 13h4v4H8z"/><rect class="p-cab" x="3" y="2.8" width="14" height="11.4" rx="3"/><path class="p-win" d="M4.6 7.4q5.4-2.7 10.8 0l-.9 2.9q-4.5-1.4-9 0z"/>' +
+      '<path class="p-light" d="M4.2 3.6h2.6v1.2H4.2zM13.2 3.6h2.6v1.2h-2.6z"/><rect class="p-load" x="3" y="16" width="14" height="27.2" rx="1.4"/><path class="p-rib" d="M3 22.6h14M3 29.6h14M3 36.6h14"/><rect class="p-shine" x="4.6" y="17.4" width="2.4" height="24.4" rx="1.2"/></svg>',
     load: '<svg class="ico" viewBox="0 0 24 24"><path d="M3 21V9l9-5 9 5v12M7 21v-7h10v7M7 17h10"/></svg>',  // warehouse
     flag: '<svg class="ico" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>'
   };
@@ -4233,7 +4237,7 @@
     const first = !G.at;
     try {
       const r = await api('fleetLive', { token: S.auth.token }), by = {};
-      (r.v || []).forEach(x => { by[x[0]] = { ll: [x[1], x[2]], sp: x[3] || 0, on: x[4], t: x[5] || 0, fuel: x[6] == null ? null : Math.round(x[6]), fuel1: x[6],
+      (r.v || []).forEach(x => { by[x[0]] = { ll: [x[1], x[2]], sp: x[3] || 0, on: x[4], t: x[5] || 0, fuel: x[6] == null ? null : Math.round(x[6]), fuel1: x[6], dir: x[7],
         since: x[8] || 0, odo: x[9], tank: x[10], def: x[11], bat: x[12], hrs: x[13], vin: x[14] || '', lit: x[15] }; });   // from Code.gs "fleet-22"; litres "fleet-23"
       G.by = by; G.at = r.at || Date.now(); G.err = r.err || '';
     } catch (e) {
@@ -4362,7 +4366,7 @@
   function warmMap() {
     if (mapWarm) return;
     mapWarm = true;
-    const go = () => { loadGL(); mapStyle(true); };
+    const go = () => { if (!satOn()) { loadGL(); mapStyle(true); } };
     if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 2500 }); else setTimeout(go, 800);
   }
 
@@ -4507,24 +4511,53 @@
     attribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> ' + OSM_DATA });
   const plainMap = L => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' });
-  /** put the clean map under the map in #el; says "Loading the map…" until it has drawn (a few seconds the first time) */
+  /** the satellite photo (Esri), with road lines and place names over it. The photo is months or years old, not live. */
+  function satMap(L) {
+    const u = 'https://server.arcgisonline.com/ArcGIS/rest/services/', o = x => Object.assign({ maxZoom: 18, keepBuffer: IS_PHONE ? 1 : 2, updateWhenIdle: IS_PHONE }, x);
+    return [L.tileLayer(u + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', o({ zIndex: 2, attribution: 'Satellite photo &copy; <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>, Maxar, Earthstar Geographics' })),
+      L.tileLayer(u + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', o({ zIndex: 3, minZoom: 7, maxNativeZoom: 16, opacity: .7 })),
+      L.tileLayer(u + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', o({ zIndex: 4, minZoom: 5, maxNativeZoom: 17 }))];
+  }
+  const satOn = () => !!store.get('vpt_sat', false);   // one choice for every map, kept
+  /** the background of the map in #el: the clean map, or the satellite photo. Says "Loading the map…" until it has drawn (a
+   *  few seconds the first time). Gives back set(satellite?); the old background goes when the new one is there */
   function addBaseMap(L, map, style) {
-    const el = map.getContainer(), done = () => el.classList.remove('mp-busy');
-    el.classList.add('mp-busy');
-    Promise.all([loadGL(), mapStyle(style === 'colour')]).then(([ok, st]) => {
-      const base = (ok ? cleanMap(L, st) : plainMap(L)).addTo(map);
-      const gm = ok && base.getMaplibreMap && base.getMaplibreMap();
-      if (!gm) return done();
-      gm.once('idle', done);
-      setTimeout(done, 8000);
-      // the bridge resizes its box when the map changes size (full screen, turning the phone) but not the drawing in it
-      map.on('resize', () => setTimeout(() => {
-        if (!map.hasLayer(base)) return;
-        base._resizeContainer();
-        gm.resize();
-        base._update();
-      }, 80));
-    });
+    const el = map.getContainer();
+    let base = null, gm = null, sat = null, now = null, turn = 0;
+    // the bridge resizes its box when the map changes size (full screen, turning the phone) but not the drawing in it
+    map.on('resize', () => setTimeout(() => {
+      if (!base || !gm || !map.hasLayer(base)) return;
+      base._resizeContainer();
+      gm.resize();
+      base._update();
+    }, 80));
+    return on => {
+      if (on === now) return;
+      now = on;
+      const my = ++turn, end = () => {
+        if (my !== turn) return;
+        el.classList.remove('mp-busy');
+        if (on && base) { map.removeLayer(base); base = gm = null; }
+        if (!on && sat) { sat.forEach(x => map.removeLayer(x)); sat = null; }
+      };
+      el.classList.add('mp-busy');
+      el.classList.toggle('mp-sat', on);
+      const b = el.querySelector('.mp-satb');
+      if (b) { b.lastChild.textContent = on ? 'Map' : 'Satellite'; b.title = on ? 'Back to the map' : 'Satellite photo'; }
+      if (on) {
+        if (!sat) { sat = satMap(L); sat[0].once('load', () => setTimeout(end, 250)); sat.forEach(x => x.addTo(map)); setTimeout(end, 6000); } else end();
+        return;
+      }
+      if (base) { end(); return; }
+      Promise.all([loadGL(), mapStyle(style === 'colour')]).then(([ok, st]) => {
+        if (my !== turn) return;
+        base = (ok ? cleanMap(L, st) : plainMap(L)).addTo(map);
+        gm = ok && base.getMaplibreMap && base.getMaplibreMap();
+        if (!gm) { end(); return; }
+        gm.once('idle', end);
+        setTimeout(end, 8000);
+      });
+    };
   }
   /** ⛶ the map over the whole screen (phones: the back button closes it again) */
   function mapFull(el, on) {
@@ -4552,16 +4585,16 @@
   const MAPS = {};
   /** the map in #id (made once): the clean map underneath, layers for lines, places and trucks */
   async function mapFor(id, plain) {   // plain: no Trucks / Route lines switch (the Route Finder's drawing map)
-    loadGL(); mapStyle(!plain);   // the clean map's code and look come at the same time as Leaflet
+    if (!satOn()) { loadGL(); mapStyle(!plain); }   // the clean map's code and look come at the same time as Leaflet
     const L = await loadLeaflet();
     let m = MAPS[id];
     if (!m) {
       const el = $('#' + id);
       el.innerHTML = '';
       // the mouse wheel zooms in / out around the cursor, half a level per notch
-      const map = L.map(el, { scrollWheelZoom: true, wheelPxPerZoomLevel: 120, wheelDebounceTime: 30, zoomSnap: 0.5, minZoom: 4, maxZoom: 17, tapTolerance: 20 }).setView([21.5, 82], 6);
+      const map = L.map(el, { scrollWheelZoom: true, wheelPxPerZoomLevel: 120, wheelDebounceTime: 30, zoomSnap: 0.5, minZoom: 4, maxZoom: 18, tapTolerance: 20 }).setView([21.5, 82], 6);
       map.attributionControl.setPrefix(false);
-      addBaseMap(L, map, plain ? 'liberty' : 'colour');   // drawing roads: every road; the fleet maps: Google-like colours
+      const setBase = addBaseMap(L, map, plain ? 'liberty' : 'colour');   // drawing roads: every road; the fleet maps: Google-like colours
       // while the map moves the running dashes stand still (smoother panning / zooming, above all on phones)
       map.on('movestart zoomstart', () => el.classList.add('mp-moving'));
       map.on('moveend zoomend', () => el.classList.remove('mp-moving'));
@@ -4574,6 +4607,16 @@
         return b;
       } });
       new Fs().addTo(map);
+      // the satellite photo on / off, under it
+      const Sat = L.Control.extend({ options: { position: 'topleft' }, onAdd: () => {
+        const b = L.DomUtil.create('button', 'mp-fs mp-satb');
+        b.type = 'button'; b.title = 'Satellite photo';
+        b.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.3 3.8 5.2 3.8 8.5S14.6 18.2 12 20.5C9.4 18.2 8.2 15.3 8.2 12S9.4 5.8 12 3.5z"/></svg><small>Satellite</small>';
+        L.DomEvent.disableClickPropagation(b);
+        L.DomEvent.on(b, 'click', () => { store.set('vpt_sat', !satOn()); setBase(satOn()); });
+        return b;
+      } });
+      new Sat().addTo(map);
       const near = () => { el.classList.toggle('mp-near', map.getZoom() >= 7.5); el.classList.toggle('mp-close', map.getZoom() >= CARD_Z); };
       map.on('zoomend', near);
       near();
@@ -4583,7 +4626,16 @@
         maxClusterRadius: z => (z >= CARD_Z ? 64 : 56), showCoverageOnHover: false, spiderfyOnMaxZoom: true, zoomToBoundsOnClick: true,
         iconCreateFunction: cl => L.divIcon({ className: 'mk', iconSize: null, html: '<div class="mk-in">' + pillHtml(cl.getAllChildMarkers().flatMap(x => x.options.vs || [])) + '</div>' })
       });
-      m = MAPS[id] = { map: map, lines: L.layerGroup().addTo(map), marks: L.layerGroup().addTo(map), trucks: trucks.addTo(map), fit: '', office: officeMark(L, map) };
+      m = MAPS[id] = { map: map, lines: L.layerGroup().addTo(map), marks: L.layerGroup().addTo(map), trucks: trucks.addTo(map), fit: '', office: officeMark(L, map), setBase: setBase };
+      // + and − with a vehicle's panel open: around that vehicle (the middle of the map is under the panel)
+      ['zoomIn', 'zoomOut'].forEach(f => {
+        const plainZoom = map[f];
+        map[f] = (d, o) => {
+          const gp = MAPS[id] && MAPS[id].gp, g = gp && S.gps.by[gp.no], ll = !gp ? null : gp.mode === 'info' ? g && g.ll : MAPS[id].head && MAPS[id].head.getLatLng();
+          if (!ll || !map.getBounds().contains(ll)) return plainZoom.call(map, d, o);
+          return map.setZoomAround(ll, map.getZoom() + (d || map.options.zoomDelta) * (f === 'zoomIn' ? 1 : -1), o);
+        };
+      });
       if (!plain) findBox(id, el);
       if (!plain) L.control.layers(null, { 'Trucks now': m.trucks, 'Route lines': m.lines }, { position: 'topright' }).addTo(map);
       el.addEventListener('click', e => {
@@ -4593,6 +4645,7 @@
       });
     }
     m.map.invalidateSize();
+    m.setBase(satOn());   // as chosen, here or on another map
     m.lines.clearLayers(); m.marks.clearLayers(); m.trucks.clearLayers();
     m.drawn = new Set();   // roads on the map now (a → b), so a truck's own road is not drawn twice
     m.ways = {};           // a → b: every way of it drawn (the chosen route), [pts, …]
@@ -4628,9 +4681,9 @@
     }
     return pts;
   }
-  /** a line with white dashes running along it (the way the trucks go) and an arrow two thirds of the way */
+  /** a line with white dashes running along it (the way the trucks go) and a small lorry two thirds of the way */
   /** a line a → b along the real road (a gentle curve until the road is known), Google style: coloured with an edge,
-   *  white dashes running the way the trucks go, an arrow two thirds along. Returns the road ({ pts, km, min }) or null.
+   *  white dashes running the way the trucks go, a small lorry two thirds along. Returns the road ({ pts, km, min }) or null.
    *  o.look: 'all' (many routes at once), 'sel' (the chosen route, thick), 'dim' (the others while one is chosen), 'hub' */
   function flowLine(m, a, b, o) {   // o.rd: draw this way of a → b instead of its road
     const L = window.L, rd = o.rd || road(a, b), pts = rd ? rd.pts : arc(a, b, 0.14), n = o.n || 1, look = o.look || 'hub';
@@ -4648,10 +4701,15 @@
     // running dashes: only on the chosen route / hub lines (dozens of moving lines make panning stutter; a phone: not on
     // the trucks' own ways either)
     if (look !== 'all' && !(IS_PHONE && look === 'leg')) m.lines.addLayer(L.polyline(pts, { color: '#fff', weight: look === 'sel' ? 2.2 : 1.4, opacity: look === 'all' ? .5 : .85, dashArray: look === 'sel' ? '3 13' : '2 10', interactive: false, className: 'mp-flow' }));
-    const i = Math.max(1, Math.round((pts.length - 1) * 0.62)), p = m.map.project(pts[i - 1], 8), q = m.map.project(pts[i], 8);
+    // two roads together (there and back): the second lorry stands further along, never one on another; with no room
+    // left (short roads) it shows when the map is zoomed in
+    const tops = m.drawn.tops = m.drawn.tops || [], spot = f => Math.max(1, Math.round((pts.length - 1) * f));
+    const free = f => { const c = m.map.project(pts[spot(f)], 7); return tops.every(x => x.distanceTo(c) > 26); };
+    const f = [0.62, 0.5, 0.4, 0.72, 0.3, 0.8].find(free), i = spot(f || 0.62), p = m.map.project(pts[i - 1], 8), q = m.map.project(pts[i], 8);
+    if (f) tops.push(m.map.project(pts[i], 7));
     const deg = Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI;
     m.lines.addLayer(L.marker(pts[i], { interactive: false, keyboard: false, zIndexOffset: -1500,   // under the trucks
-      icon: L.divIcon({ className: 'mk', iconSize: null, html: '<i class="mk-arrow" style="--c:' + (o.edge && look === 'sel' ? o.edge : o.color) + ';transform:translate(-50%,-50%) rotate(' + deg.toFixed(0) + 'deg)"></i>' }) }));
+      icon: L.divIcon({ className: 'mk', iconSize: null, html: '<i class="mk-top' + (look === 'sel' ? ' big' : f ? '' : ' tight') + '" style="--c:' + (o.edge && look === 'sel' ? o.edge : o.color) + ';--r:' + (deg + 90).toFixed(0) + 'deg">' + ICO.top + '</i>' }) }));
     return rd;
   }
   /** Google-style box on the road: 🚚 8 hr 28 min / 286 km */
@@ -4727,7 +4785,7 @@
       const card = '<div class="mk-card"><div class="mk-card-h">' + ICO.pin + '<b>' + esc(g.name || '?') + '</b><span>' + n + '</span></div>' +
         list.slice(0, CARD_MAX).map(x => '<button type="button" class="mk-v" data-v="' + esc(x.vno) + '" style="--c:' + CAT[x.cat].color + '"><i></i><b>' + esc(shortNo(x.vno)) + '</b><small>' + esc(gpsMoving(gpsOf(x)) ? gpsOf(x).sp + ' km/h' : CAT_SHORT[x.cat] || CAT[x.cat].label) + '</small></button>').join('') +
         (n > CARD_MAX ? '<div class="mk-more">+' + (n - CARD_MAX) + ' more · tap to see all</div>' : '') + '</div>';
-      const mk = L.marker(g.ll, { icon: L.divIcon({ className: 'mk', iconSize: null, html: '<div class="mk-in mk-grp"><div class="mk-sum">' + small + '</div>' + card + '</div>' }),
+      const mk = L.marker(g.ll, { icon: L.divIcon({ className: 'mk', iconSize: null, html: (g1 ? topNow(g1) : '') + '<div class="mk-in mk-grp"><div class="mk-sum">' + small + '</div>' + card + '</div>' }),
         zIndexOffset: 2000 + n, riseOnHover: true, vs: g.vs });   // over the OFFICE tag: zoomed in, the card says who is there
       const c = {};
       list.forEach(x => { c[x.cat] = (c[x.cat] || 0) + 1; });
@@ -4742,19 +4800,28 @@
     });
     return lost;
   }
+  /** where a vehicle with live GPS is: the lorry from above, turned the way it goes (green), standing orange, old signal grey */
+  const topNow = g => '<i class="mk-top mk-now" style="--c:' + { move: '#16a34a', stand: '#f28a1c', old: '#8a90a6' }[gpsState(g)] + ';--r:' + (g.dir || 0) + 'deg">' + ICO.top + '</i>';
   /** the map goes to a truck (zoomed in so its place shows as a card) and its line in the card blinks */
   function flyToTruck(m, vno) {
+    // its marker as it is at that moment: the trucks may be put on the map again while it is on its way
+    const now = () => { const x = m.vmk && m.vmk[vno]; return x && m.trucks.hasLayer(x) ? x : null; };
     const mk = m.vmk && m.vmk[vno];
     if (!mk) { openDetail(vno); return; }   // not on the map: its details
     const hit = () => {
-      const el = mk.getElement && mk.getElement(), b = el && [...el.querySelectorAll('.mk-v')].find(x => x.dataset.v === vno);
+      const x = now(), el = x && x.getElement(), b = el && [...el.querySelectorAll('.mk-v')].find(x => x.dataset.v === vno);
       if (b) { b.classList.remove('mk-hit'); void b.offsetWidth; b.classList.add('mk-hit'); }
     };
-    const show = () => m.trucks.zoomToShowLayer(mk, () => {
-      const p = gpPads(m), c = m.map.latLngToContainerPoint(mk.getLatLng()), z = m.map.getSize();   // not under the open panel
-      if (c.x > z.x - p.r - 60 || c.y > z.y - p.b - 20 || c.x < 60 || c.y < 90) centerOn(m, mk.getLatLng(), m.map.getZoom());
-      setTimeout(hit, 200);
-    });
+    const show = again => {
+      const x = now();
+      if (!x || !m.map.hasLayer(m.trucks)) return;   // "Trucks now" is off
+      if (!again && m.map.getZoom() < CARD_Z) { centerOn(m, x.getLatLng(), CARD_Z + 0.5); setTimeout(() => show(true), 400); return; }   // another zoom was in the way
+      m.trucks.zoomToShowLayer(x, () => {
+        const p = gpPads(m), c = m.map.latLngToContainerPoint(x.getLatLng()), z = m.map.getSize();   // not under the open panel
+        if (c.x > z.x - p.r - 60 || c.y > z.y - p.b - 20 || c.x < 60 || c.y < 90) centerOn(m, x.getLatLng(), m.map.getZoom());
+        setTimeout(hit, 200);
+      });
+    };
     if (m.map.getZoom() < CARD_Z) { m.map.once('zoomend', () => setTimeout(show, 60)); centerOn(m, mk.getLatLng(), CARD_Z + 0.5); } else show();
   }
   /** what the truck colours mean: one dot per status on the map */
@@ -5011,7 +5078,8 @@
   function gpRing(m) {
     const g = S.gps.by[m.gp.no], L = window.L;
     m.ring.clearLayers();
-    if (g && m.gp.mode === 'info') m.ring.addLayer(L.marker(g.ll, { interactive: false, keyboard: false, zIndexOffset: 1500, icon: L.divIcon({ className: 'mk tk', iconSize: null, html: '<i class="tk-ring"></i>' }) }));
+    const mk = m.vmk && m.vmk[m.gp.no], own = mk && mk.options.vs.length === 1 && m.trucks.hasLayer(mk);   // its marker shows the lorry already
+    if (g && m.gp.mode === 'info') m.ring.addLayer(L.marker(g.ll, { interactive: false, keyboard: false, zIndexOffset: 1500, icon: L.divIcon({ className: 'mk tk', iconSize: null, html: '<i class="tk-ring"></i>' + (own ? '' : topNow(g)) }) }));
   }
   /** "17 min 43 s" it has been standing / moving */
   function gpSince(g) {
@@ -5379,12 +5447,14 @@
     T.stops.forEach((s, i) => { if (s.t1 - s.t0 >= least) mark(s.ll, i + 1, '#d97706', '<b>Halt ' + (i + 1) + ' · ' + esc(gpsPlace({ ll: s.ll })) + '</b><br>' + gpT(gp, s.t0) + ' – ' + gpT(gp, s.t1) + ' · <b>' + esc(hrMin(s.t1 - s.t0)) + '</b><br><a target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + s.ll.join(',') + '">Google Maps</a>', 100); });
     mark(P[0].ll, 'S', '#15803d', '<b>Start</b> · ' + gpT(gp, P[0].t) + '<br>' + esc(gpsPlace({ ll: P[0].ll })), 200);
     if (play) mark(P[n - 1].ll, 'E', '#b91c1c', '<b>' + (gp.to === todayKey() ? 'Now' : 'End') + '</b> · ' + gpT(gp, P[n - 1].t) + '<br>' + esc(gpsPlace({ ll: P[n - 1].ll })), 150);
-    m.head = L.marker(P[0].ll, { interactive: false, zIndexOffset: 5000, icon: L.divIcon({ className: 'mk tk tk-go', iconSize: null, html: '<div class="tk-head"><i>➤</i><b></b></div>' }) });
+    m.head = L.marker(P[0].ll, { interactive: false, zIndexOffset: 5000, icon: L.divIcon({ className: 'mk tk tk-go', iconSize: null, html: '<div class="tk-head"><i>' + ICO.top + '</i><b></b></div>' }) });
     add(m.head);
     gp.d0 = -1; gp.deg = null;
     if (fit) trackFit(m, all);
     playAt(m, play ? 0 : T.len);
   }
+  /** from a to b: degrees from north, clockwise */
+  const headTo = (a, b) => Math.atan2((b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180), b[0] - a[0]) * 180 / Math.PI;
   /** the film at u (on its time axis): the lorry, the line behind it, the clock. jump: not the next picture but another place */
   function playAt(m, u, jump) {
     const gp = m.gp, T = gp && gp.tr, P = T && T.pts, L = window.L;
@@ -5402,9 +5472,14 @@
       if (!m.map._animatingZoom) L.DomUtil.setPosition(el, m.map.project(cur).subtract(m.map.getPixelOrigin()));
       const ui = m.head.ui = m.head.ui || { i: el.querySelector('i'), b: el.querySelector('b'), box: el.firstChild };
       if (kind !== 'stop' && kmApart(A.ll, B.ll) > 0.02) {
-        const to = Math.atan2((B.ll[1] - A.ll[1]) * Math.cos(A.ll[0] * Math.PI / 180), B.ll[0] - A.ll[0]) * 180 / Math.PI - 90;
+        const to = headTo(A.ll, B.ll);
         gp.deg = gp.deg == null || still ? to : gp.deg + (((to - gp.deg) % 360 + 540) % 360 - 180) * Math.min(1, (tick - (gp.turnAt || tick)) / 110);
         ui.i.style.transform = 'rotate(' + gp.deg.toFixed(1) + 'deg)';
+      } else if (gp.deg == null || jump) {   // it stands: the way it goes on (or, at the end, the way it came)
+        let k = b;
+        while (k < P.length && kmApart(P[k].ll, ll) < 0.05) k++;
+        if (k === P.length) for (k = a; k >= 0 && kmApart(P[k].ll, ll) < 0.05;) k--;
+        if (P[k]) { gp.deg = headTo(k > a ? ll : P[k].ll, k > a ? P[k].ll : ll); ui.i.style.transform = 'rotate(' + gp.deg.toFixed(1) + 'deg)'; }
       }
       gp.turnAt = tick;
     }
@@ -5418,14 +5493,14 @@
       const c = m.map.latLngToContainerPoint(cur), s = m.map.getSize(), p = gpPads(m), W = s.x - p.r, H = s.y - p.b, mx = Math.min(110, W * 0.2), my = Math.min(100, H * 0.24);
       if (c.x < mx || c.y < my + 20 || c.x > W - mx || c.y > H - my) {
         gp.pan = Date.now();
-        const r = ((gp.deg || 0) + 90) * Math.PI / 180, far = still ? 0 : 0.2;   // more room ahead of it than behind
+        const r = (gp.deg || 0) * Math.PI / 180, far = still ? 0 : 0.2;   // more room ahead of it than behind
         m.map.panTo(m.map.unproject(m.map.project(cur).add([p.r / 2 + Math.sin(r) * W * far, p.b / 2 - Math.cos(r) * H * far])), { animate: true, duration: still ? .5 : 1.1, easeLinearity: .5 });
       }
     }
     if (!still && tick - (gp.txtAt || 0) < 130 * slow && u < T.len) return;
     gp.txtAt = tick;
     const sp = Math.round(A.sp + (B.sp - A.sp) * f), ui = m.head.ui, txt = shortNo(gp.no) + ' · ' + (st ? 'standing' : kind === 'gap' ? 'no signal' : sp + ' km/h');
-    if (ui && ui.txt !== txt) { ui.txt = txt; ui.b.textContent = txt; ui.box.classList.toggle('stand', !!st || sp < 3); }
+    if (ui && ui.txt !== txt) { ui.txt = txt; ui.b.textContent = txt; ui.box.className = 'tk-head' + (kind === 'gap' ? ' lost' : st || sp < 3 ? ' stand' : ''); }
     const box = gpBox(m), now = box.querySelector('[data-pnow]'), rng = box.querySelector('[data-pseek]');
     if (now) now.innerHTML = '<b>' + gpT(gp, t) + '</b> <span>' + (st ? 'standing ' + esc(hrMin(st.t1 - st.t0)) : kind === 'gap' ? 'no signal' : sp + ' km/h') + ' · ' + esc(gpsPlace({ ll: ll })) + '</span>';
     if (rng && (gp.on || document.activeElement !== rng)) rng.value = T.len ? Math.round(u / T.len * 2000) : 0;
