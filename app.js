@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v120';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v121';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -1973,7 +1973,7 @@
       }
       S.gps.on = !!(ping.gps && ping.gps.on); store.set('vpt_gps_on', S.gps.on);   // Code.gs "fleet-21" and the office computer brings the places
       S.gps.n = (ping.gps && ping.gps.withPlace) || 0;
-      S.gps.track = !!(ping.gps && ping.gps.track); store.set('vpt_gps_track', S.gps.track);   // Code.gs "fleet-22" keeps the ways
+      S.gps.track = Number(ping.gps && ping.gps.track) || 0; store.set('vpt_gps_track', S.gps.track);   // Code.gs "fleet-22" keeps the ways (1), "fleet-23" gives a week of them at once (2)
       if (S.view === 'board') renderBoard();   // its "Live GPS" tab
       if (S.gps.on && gpsWanted()) loadGps();
       S.batchOk = !!ping.batch; store.set('vpt_batch_ok', S.batchOk);   // Code.gs "batch-1": many vehicles' programs in one call
@@ -4097,7 +4097,7 @@
   /* ---- live GPS (v118 + Code.gs fleet-19): where each vehicle really is, from Tata FleetEdge through the Apps Script —
    *  only for somebody logged in, only while a map or a vehicle's details are open, once a minute. A vehicle FleetEdge
    *  does not know, or not heard of for a day, stays at its Calling Sheet town as before. */
-  S.gps = { on: !!store.get('vpt_gps_on', false), track: !!store.get('vpt_gps_track', false), n: 0, at: 0, asked: 0, busy: false, err: '', by: {} };
+  S.gps = { on: !!store.get('vpt_gps_on', false), track: Number(store.get('vpt_gps_track', 0)) || 0, first: '', n: 0, at: 0, asked: 0, busy: false, err: '', by: {} };
   const GPS_MS = 60000, GPS_DAY = 86400, GPS_NOW = 1800;   // seen in the last half hour = live, in the last day = still used
   const gpsAge = g => Date.now() / 1000 - g.t;
   const gpsOf = v => { const g = v && S.gps.by[v.vno]; return g && (!g.t || gpsAge(g) < GPS_DAY) ? g : null; };
@@ -4233,8 +4233,8 @@
     const first = !G.at;
     try {
       const r = await api('fleetLive', { token: S.auth.token }), by = {};
-      (r.v || []).forEach(x => { by[x[0]] = { ll: [x[1], x[2]], sp: x[3] || 0, on: x[4], t: x[5] || 0, fuel: x[6],
-        since: x[8] || 0, odo: x[9], tank: x[10], def: x[11], bat: x[12], hrs: x[13], vin: x[14] || '' }; });   // from Code.gs "fleet-22"
+      (r.v || []).forEach(x => { by[x[0]] = { ll: [x[1], x[2]], sp: x[3] || 0, on: x[4], t: x[5] || 0, fuel: x[6] == null ? null : Math.round(x[6]), fuel1: x[6],
+        since: x[8] || 0, odo: x[9], tank: x[10], def: x[11], bat: x[12], hrs: x[13], vin: x[14] || '', lit: x[15] }; });   // from Code.gs "fleet-22"; litres "fleet-23"
       G.by = by; G.at = r.at || Date.now(); G.err = r.err || '';
     } catch (e) {
       G.err = String((e && e.message) || e);
@@ -4862,6 +4862,7 @@
     pin: ICO.pin,
     search: '<svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
     user: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>',
+    drop: '<svg class="ico" viewBox="0 0 24 24"><path d="M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3z"/></svg>',
     fuel: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M6.5 7h5v4h-5zM14 11h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3"/></svg>'
   };
   const gpsV = no => S.byVno[no] || gpsStray(no);
@@ -4950,10 +4951,14 @@
     L.DomEvent.disableClickPropagation(b); L.DomEvent.disableScrollPropagation(b);
     b.addEventListener('click', e => gpClick(m, e));
     b.addEventListener('submit', e => { e.preventDefault(); gpDest(m); });
-    b.addEventListener('input', e => { if (e.target.matches('[data-pseek]')) { playOn(m, false); playAt(m, Number(e.target.value) / 1000 * m.gp.tr.len, true); } });
+    b.addEventListener('input', e => { if (e.target.matches('[data-pseek]')) { playOn(m, false); playAt(m, Number(e.target.value) / 2000 * m.gp.tr.len, true); } });
     b.addEventListener('change', e => {
-      if (e.target.matches('[data-pday]') && e.target.value) openTrack(m, m.gp.no, 'play', e.target.value);
-      if (e.target.matches('[data-prate]')) { m.gp.rate = Number(e.target.value); store.set('vpt_prate', m.gp.rate); }
+      const d = e.target, v = d.value;
+      if (d.matches('[data-pfrom], [data-pto]') && v > '2026-01-01' && v <= todayKey()) {   // (while a year is being typed it is 0002)
+        const from = d.matches('[data-pfrom]');
+        openTrack(m, m.gp.no, 'play', from ? v : v < m.gp.from ? v : m.gp.from, from ? (v > m.gp.to ? v : m.gp.to) : v);
+      }
+      if (d.matches('[data-prate]')) { m.gp.rate = Number(v); store.set(m.gp.multi ? 'vpt_prate2' : 'vpt_prate', m.gp.rate); }
     });
     return b;
   }
@@ -5001,7 +5006,7 @@
     if (m.gp) m.gp.on = false;
     m.map.getContainer().classList.remove('mp-play');
     if (m.track) m.track.clearLayers();
-    m.head = m.done = null;
+    m.head = m.done = m.tail = null;
   }
   function gpRing(m) {
     const g = S.gps.by[m.gp.no], L = window.L;
@@ -5018,16 +5023,19 @@
   const gpHead = (m, back) => {
     const no = m.gp.no, v = gpsV(no), g = S.gps.by[no] || { t: 0, sp: 0 };
     return '<div class="gp-h gp-' + gpsState(g) + '">' + (back ? '<button type="button" class="gp-x" data-gback aria-label="Back">‹</button>' : '<span class="gp-logo">' + ICO.truck + '</span>') +
-      '<div class="gp-n"><b>' + esc(no) + '</b><small>' + esc(back || g.vin || CAT[v.cat].label) + '</small>' + (back ? '' : '<small>' + esc(v.stray ? 'Not in the Calling Sheet' : CAT[v.cat].label + (v.item ? ' · ' + v.item : '')) + '</small>') + '</div>' +
+      '<div class="gp-n"><b>' + esc(no) + '</b><small>' + esc(back || g.vin || CAT[v.cat].label) + '</small>' + (back ? '' : (v.stray || g.vin || v.item ? '<small>' + esc(v.stray ? 'Not in the Calling Sheet' : (g.vin ? CAT[v.cat].label : '') + (v.item ? (g.vin ? ' · ' : '') + v.item : '')) + '</small>' : '')) + '</div>' +
       '<span class="gp-t" title="' + (g.sp >= 3 ? 'Moving' : 'Standing') + ' since"><small>' + (gpsFresh(g) ? (g.sp >= 3 ? 'Moving' : 'Standing') : 'Last seen') + '</small><span data-gpsince>' + esc(gpSince(g)) + '</span></span>' +
       '<button type="button" class="gp-x" data-gclose aria-label="Close">✕</button></div>';
   };
   const gpLive = (v, g) => {
-    const cell = (b, l) => '<div><b>' + b + '</b><small>' + l + '</small></div>', n = (x, u) => (x == null ? 'NA' : esc(x + u));
-    const lit = g.tank && g.fuel != null ? Math.round(g.tank * g.fuel / 100) : null;
-    return '<h4>Live Vehicle Information <small>' + esc(gpsAgo(g)) + '</small></h4><div class="gp-grid">' + cell(gpsFresh(g) ? g.sp + ' Km/Hr' : 'NA', 'Speed') + cell(g.odo == null ? 'NA' : tkm(g.odo) + ' Kms', 'Odometer Reading') + cell(n(g.fuel, ' %'), 'Fuel Level') +
-      cell(n(g.def, ' %'), 'DEF Level') + cell(n(g.bat, ' V'), 'Battery Voltage') + cell(n(g.hrs, ''), 'Engine Run Hrs') + '</div>' +
-      '<div class="gp-fuel">' + GP_ICO.fuel + '<b>Primary Fuel Level</b><span>' + (g.fuel == null ? 'NA' : (lit == null ? '' : '<i>' + lit + '</i> / ' + g.tank + 'L &nbsp; ') + '<i>' + g.fuel + '%</i>') + '</span></div><div class="gp-bar"><i style="width:' + (g.fuel || 0) + '%"></i></div>';
+    // what Tata does not give for a vehicle is left out, and named in one small line
+    const lit = g.lit != null ? g.lit : g.tank && g.fuel != null ? Math.round(g.tank * g.fuel / 100) : null, u = (x, s) => (x == null ? null : esc(x + s));
+    const all = [[gpsFresh(g) ? g.sp + ' Km/Hr' : null, 'Speed'], [g.odo == null ? null : tkm(g.odo) + ' Kms', 'Odometer Reading'], [u(g.fuel, ' %'), 'Fuel Level'], [u(g.def, ' %'), 'DEF Level'], [u(g.bat, ' V'), 'Battery Voltage'], [u(g.hrs, ''), 'Engine Run Hrs']];
+    const miss = all.filter(x => x[0] == null && x[1] !== 'Speed').map(x => x[1]);
+    const bar = (ic, name, pct, l, c) => (pct == null ? '' : '<div class="gp-fuel">' + ic + '<b>' + name + '</b><span>' + (l == null ? '' : '<i>' + l + '</i> / ' + g.tank + 'L &nbsp; ') + '<i>' + pct + '%</i></span></div><div class="gp-bar' + c + (pct < 15 ? ' low' : '') + '"><i style="width:' + pct + '%"></i></div>');
+    return '<h4>Live Vehicle Information <small>' + esc(gpsAgo(g)) + '</small></h4><div class="gp-grid">' + all.filter(x => x[0] != null).map(x => '<div><b>' + x[0] + '</b><small>' + x[1] + '</small></div>').join('') + '</div>' +
+      bar(GP_ICO.fuel, 'Primary Fuel Level', g.fuel, g.tank ? lit : null, '') + bar(GP_ICO.drop, 'DEF Level', g.def, null, ' def') +
+      (miss.length ? '<p class="gp-none">Not received for this vehicle: ' + miss.join(', ') + '</p>' : '');
   };
   const gpAddr = (m, v, g) => {
     const off = v.stray ? 0 : gpsOff(v, g);
@@ -5043,10 +5051,10 @@
       '<div class="gp-row" data-gpa>' + gpAddr(m, v, g) + '</div>' +
       '<form class="gp-dest"><label>Destination :</label><input type="text" list="gpPlaces" value="' + esc(v.to || '') + '" placeholder="Enter Destination" autocomplete="off"><button type="submit">Apply</button></form><div class="gp-eta" data-gpeta hidden></div>' +
       '<div class="gp-near" data-gpnear hidden></div>' +
-      '<div class="gp-live" data-gpl>' + gpLive(v, g) + '</div>' +
+      '<div class="gp-live" data-gpl>' + gpLive(v, g) + '</div><div class="gp-live gp-st" data-gpst></div>' +
       (v.stray ? '' : '<div class="gp-sheet"><span>Calling Sheet</span> <b>' + esc(v.cur || 'no location') + '</b>' + (v.from || v.to ? ' · ' + esc((v.from || '?') + ' → ' + (v.to || '?')) : '') + (v.callerName ? ' · ' + esc(v.callerName) : '') + '</div>') +
       '</div><div class="gp-foot"><button type="button" data-gnear>Nearby</button><button type="button" data-gtrack>Track Route</button><button type="button" data-gplay>Play Back</button>' + (v.stray ? '' : '<button type="button" data-gdet>Detail</button>') + '</div>';
-    gpAddress(m);
+    gpAddress(m); gpStat(m, true);
   }
   /** the panel's live parts again (a new reading came); what is typed in it stays */
   function gpRefresh(m) {
@@ -5059,7 +5067,7 @@
     b.querySelector('[data-gph]').innerHTML = gpHead(m);
     b.querySelector('[data-gpl]').innerHTML = gpLive(v, g);
     b.querySelector('[data-gpa]').innerHTML = gpAddr(m, v, g);
-    gpAddress(m); gpRing(m);
+    gpAddress(m); gpRing(m); gpStat(m);
   }
   setInterval(() => Object.values(MAPS).forEach(m => { const g = m.gp && S.gps.by[m.gp.no], s = g && !document.hidden && m.map.getContainer().querySelector('[data-gpsince]'); if (s) s.textContent = gpSince(g); }), 1000);
   /* the address of the open vehicle's point, from OpenStreetMap (only the point is sent, not whose it is) */
@@ -5124,10 +5132,11 @@
     if (on('[data-gtrack]')) { openTrack(m, gp.no, 'track'); return; }
     if (on('[data-gplay]')) { openTrack(m, gp.no, 'play'); return; }
     if (on('[data-gdet]')) { openDetail(gp.no); return; }
-    const o = on('[data-gother]'), s = on('[data-pstop]'), d = on('[data-pgo]');
+    const o = on('[data-gother]'), s = on('[data-pstop]'), d = on('[data-pgo]'), r = on('[data-prng]');
     if (o) { openGps(m, o.dataset.gother); flyToTruck(m, o.dataset.gother); return; }
     if (on('[data-pplay]')) { playOn(m, !gp.on); return; }
-    if (d && !d.disabled) { openTrack(m, gp.no, 'play', d.dataset.pgo); return; }
+    if (d && !d.disabled) { openTrack(m, gp.no, 'play', ...d.dataset.pgo.split(',')); return; }
+    if (r) { if (/^[0137]$/.test(r.dataset.prng)) store.set('vpt_prange', r.dataset.prng); openTrack(m, gp.no, 'play', '', '', r.dataset.prng); return; }   // the choice is kept for the next vehicle (not the long ones)
     if (s && gp.tr) {
       const x = gp.tr.pts[Number(s.dataset.pstop)];
       if (gp.mode === 'play') { playOn(m, false); playAt(m, gp.tr.axis[Number(s.dataset.pstop)], true); }
@@ -5136,92 +5145,209 @@
   }
 
   /* ---- Track Route / Play Back ---- */
-  const TK = { FAST: 60, STOP: 300, GAP: 1800, RATE: 120 };   // km/h shown red · a stop from 5 min · no signal from 30 min · seconds of the day in one second at 1×
-  const trackMem = {};
-  /** one vehicle's points of the days from … to, sorted, each once */
-  async function trackOf(no, from, to) {
-    const num = k => Number(k.replace(/-/g, '')), k = no + from + to, had = trackMem[k];
-    if (had && (to < todayKey() || Date.now() - had.at < 45000)) return had;
-    const r = await api('fleetTrack', { token: S.auth.token, vno: no, from: num(from), to: num(to) }), a = new Date(from + 'T00:00:00') / 1000, z = new Date(addDays(to, 1) + 'T00:00:00') / 1000, seen = {};
-    const pts = (r.pts || []).filter(p => p[0] >= a - 900 && p[0] < z && !seen[p[0]] && (seen[p[0]] = 1)).sort((x, y) => x[0] - y[0])
-      .map(p => ({ t: p[0], ll: [p[1] / 1e5, p[2] / 1e5], sp: p[3], on: p[4], odo: p[5] || 0 }));
-    return (trackMem[k] = { at: Date.now(), first: r.first, pts: pts });
+  const TK = { FAST: 60, STOP: 300, GAP: 1800, RATE: 120, PINS: 40 };   // km/h shown red · a stop from 5 min · no signal from 30 min · seconds of the day in one second at 1× · halts marked on the map at most
+  const RANGES = [['0', 'Today'], ['1', 'Yesterday'], ['3', '3 days'], ['7', '7 days'], ['30', '30 days'], ['all', 'All days']];
+  const rangeOf = k => { const t = todayKey(), y = n => addDays(t, -n); return k === '1' ? [y(1), y(1)] : k === 'all' ? [S.gps.first || y(179), t] : [y(Math.max(0, Number(k) - 1)), t]; };
+  const dayStart = k => new Date(k + 'T00:00:00') / 1000;
+  const trackMem = {}, trackBusy = {};   // vehicle + day → { at, whole, pts }
+  /** one vehicle's points of the days from … to into trackMem (a week per question, three questions at a time) */
+  function trackOf(no, from, to, tell) {
+    const key = no + from + to;
+    return trackBusy[key] || (trackBusy[key] = trackGet(no, from, to, tell).finally(() => { delete trackBusy[key]; }));
+  }
+  async function trackGet(no, from, to, tell) {
+    const today = todayKey(), num = k => Number(k.replace(/-/g, '')), size = S.gps.track > 1 ? 7 : 3, jobs = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      const h = trackMem[no + d], j = jobs[jobs.length - 1];
+      if (h && (h.whole || Date.now() - h.at < 45000)) continue;
+      if (j && j.n < size && addDays(j.to, 1) === d) { j.to = d; j.n++; } else jobs.push({ from: d, to: d, n: 1 });
+    }
+    const all = jobs.length;
+    let done = 0;
+    const work = async () => {
+      for (let j; (j = jobs.shift());) {
+        const r = await api('fleetTrack', { token: S.auth.token, vno: no, from: num(j.from), to: num(j.to) }), by = {}, seen = {}, f = String(r.first || '');
+        if (f.length === 8) S.gps.first = f.slice(0, 4) + '-' + f.slice(4, 6) + '-' + f.slice(6);
+        (r.pts || []).forEach(p => {
+          const d = todayKey(new Date(p[0] * 1000));
+          if (d < j.from || d > j.to || seen[p[0]]) return;
+          seen[p[0]] = 1;
+          (by[d] = by[d] || []).push({ t: p[0], ll: [p[1] / 1e5, p[2] / 1e5], sp: p[3], on: p[4], odo: p[5] || 0, fuel: p[6] || 0, hrs: p[7] || 0 });
+        });
+        for (let d = j.from; d <= j.to; d = addDays(d, 1)) trackMem[no + d] = { at: Date.now(), whole: d < today, pts: (by[d] || []).sort((x, y) => x.t - y.t) };
+        done++;
+        if (tell) tell(done, all);
+      }
+    };
+    await Promise.all([work(), work(), work()]);
+  }
+  /** the live reading on to today's points */
+  function trackLive(no) {
+    const g = S.gps.by[no], h = trackMem[no + todayKey()], l = h && h.pts[h.pts.length - 1];
+    if (g && h && g.t >= dayStart(todayKey()) && (!l || g.t > l.t)) h.pts.push({ t: g.t, ll: g.ll, sp: g.sp, on: g.on == null ? 2 : g.on, odo: g.odo || 0, fuel: g.fuel1 || 0, hrs: g.hrs || 0 });
+  }
+  /** the points of the days from … to. A vehicle that stands still sends little: where it stood at midnight, until it drove
+   *  on, and that it still stands there now, is filled in */
+  function trackPts(no, from, to) {
+    const raw = [], out = [], put = (p, t, off) => out.push(Object.assign({}, p, { t: t, sp: 0, on: off && p.on === 1 ? 0 : p.on }));
+    for (let d = from; d <= to; d = addDays(d, 1)) { const h = trackMem[no + d]; if (h) h.pts.forEach(p => raw.push(p)); }
+    const b = trackMem[no + addDays(from, -1)], before = b && b.pts[b.pts.length - 1], a = dayStart(from), today = to === todayKey();
+    if (before && before.sp < 3 && (raw.length ? raw[0].t > a + 60 && kmApart(raw[0].ll, before.ll) < 2 : today)) put(before, a, true);
+    raw.forEach(p => {
+      const l = out[out.length - 1], dt = l ? p.t - l.t : 0;
+      if (l && l.sp < 3 && dt > 300) {
+        const km = kmApart(l.ll, p.ll), go = p.t - (p.sp >= 3 ? km / Math.max(20, p.sp) * 3600 : 0);
+        if (go - l.t > 240 && (km <= 2 || dt <= TK.GAP)) put(l, Math.round(go), dt > TK.GAP);
+      }
+      if (!l || p.t > out[out.length - 1].t) out.push(p);
+    });
+    const e = out[out.length - 1], now = Math.floor(S.gps.at / 1000);
+    if (today && e && e.sp < 3 && now - e.t > 300 && Date.now() - S.gps.at < 600000) put(e, now, now - e.t > TK.GAP);
+    return out;
   }
   /** the points → stops, gaps without signal, km, driving / standing time, and the film's time axis (a long stop is short in it) */
   function trackSum(pts) {
-    const n = pts.length, stops = [], kind = ['drive'], axis = [0];
+    const n = pts.length, stops = [], kind = ['drive'], axis = [0], lost = (a, b, d) => b.t - a.t > TK.GAP && d > 2;
     for (let i = 0; i < n; i++) {
       if (pts[i].sp >= 3) continue;
       let j = i;
       while (j + 1 < n && pts[j + 1].sp < 3 && kmApart(pts[j + 1].ll, pts[i].ll) < 0.3) j++;
-      const nx = pts[j + 1], end = nx ? Math.max(pts[j].t, nx.t - kmApart(nx.ll, pts[j].ll) / Math.max(20, nx.sp) * 3600) : pts[j].t, p = stops[stops.length - 1], pv = pts[i - 1];
-      const beg = pv ? Math.min(pts[i].t, pv.t + kmApart(pv.ll, pts[i].ll) / Math.max(20, pv.sp) * 3600) : pts[i].t;   // it came to a stand between two readings
+      const nx = pts[j + 1], dn = nx ? kmApart(nx.ll, pts[j].ll) : 0, end = nx && !lost(pts[j], nx, dn) ? Math.max(pts[j].t, nx.t - dn / Math.max(20, nx.sp) * 3600) : pts[j].t, p = stops[stops.length - 1], pv = pts[i - 1], dp = pv ? kmApart(pv.ll, pts[i].ll) : 0;
+      const beg = pv && !lost(pv, pts[i], dp) ? Math.min(pts[i].t, pv.t + dp / Math.max(20, pv.sp) * 3600) : pts[i].t;   // it came to a stand between two readings
       if (p && pts[i].t - p.t1 < 300 && kmApart(p.ll, pts[i].ll) < 0.3) { p.b = j; p.t1 = end; } else stops.push({ a: i, b: j, t0: beg, t1: end, ll: pts[i].ll });
       i = j;
     }
     const long = stops.filter(s => s.t1 - s.t0 >= TK.STOP);
-    let gps = 0, gap = 0, max = 0, k = 0;
+    let gps = 0, gap = 0, max = 0, k = 0, pre = 0, odo = 0;
     for (let i = 1; i < n; i++) {
       const a = pts[i - 1], b = pts[i], dt = b.t - a.t, d = kmApart(a.ll, b.ll);
       while (k < long.length && long[k].b < i) k++;
       const s = long[k], inS = s && i - 1 >= s.a && i <= s.b;
-      kind[i] = inS ? 'stop' : dt > TK.GAP && d > 2 ? 'gap' : 'drive';
+      kind[i] = inS ? 'stop' : lost(a, b, d) ? 'gap' : 'drive';
       if (kind[i] === 'gap') gap += dt;
-      if (!inS) gps += d;
+      if (!inS) { gps += d; if (!odo && !a.odo) pre += d; }
+      if (a.odo && b.odo > a.odo && b.odo - a.odo < dt / 3600 * 130 + 3) odo += b.odo - a.odo; else if (a.odo && !b.odo) b.odo = a.odo;
       axis[i] = axis[i - 1] + (inS ? dt * Math.min(1, 700 / (s.t1 - s.t0)) : kind[i] === 'gap' ? Math.min(dt, 300) : Math.min(dt, 420));
     }
     pts.forEach(p => { max = Math.max(max, p.sp); });
-    const o = pts.filter(p => p.odo), od = o.length > 1 ? o[o.length - 1].odo - o[0].odo : -1, stand = long.reduce((x, s) => x + s.t1 - s.t0, 0);
-    const km = od >= gps * 0.6 && od <= gps * 2 + 5 ? od : gps * 1.04;   // the odometer when it fits; else the points (straight between them: a little short)
-    return { pts: pts, stops: long, kind: kind, axis: axis, len: n ? axis[n - 1] : 0, km: km, stand: stand, gap: gap, drive: n ? Math.max(0, pts[n - 1].t - pts[0].t - stand - gap) : 0, max: max };
+    const stand = long.reduce((x, s) => x + s.t1 - s.t0, 0), od = odo + pre * 1.04;
+    const km = odo && od >= gps * 0.6 && od <= gps * 2 + 5 ? od : gps * 1.04;   // the odometer when it fits; else the points (straight between them: a little short)
+    return { pts: pts, stops: long, kind: kind, axis: axis, len: n ? axis[n - 1] : 0, km: km, gps: gps, stand: stand, gap: gap, drive: n ? Math.max(0, pts[n - 1].t - pts[0].t - stand - gap) : 0, max: max };
+  }
+  /** engine on but standing, engine off, engine hours, km per litre (from how the tank went down; filled up in between counts out) */
+  function trackStat(T, tank) {
+    const P = T.pts, n = P.length, h = P.filter(p => p.hrs);
+    let idle = 0, run = 0, off = 0, known = false, used = 0, f = 0;
+    for (let i = 1; i < n; i++) {
+      const a = P[i - 1], dt = P[i].t - a.t;
+      if (T.kind[i] === 'gap') continue;
+      if (a.on === 0 || a.on === 1) known = true;
+      const x = Math.min(dt, TK.GAP);
+      if (a.sp >= 3) { run += x; off += dt - x; } else if (a.on === 1) { idle += x; off += dt - x; } else off += dt;
+    }
+    P.forEach(p => { if (!p.fuel) return; if (f && p.fuel - f < 4) used += f - p.fuel; f = p.fuel; });
+    const lit = used * (tank || 0) / 100, eff = lit >= 8 && T.km >= 15 ? T.km / lit : 0;
+    let hrs = 0;
+    for (let i = 1; i < h.length; i++) { const d = h[i].hrs - h[i - 1].hrs; if (d > 0 && d < (h[i].t - h[i - 1].t) / 3600 + 0.3) hrs += d; }
+    const eng = h.length > 1 && h[0].t - P[0].t < 1800 ? hrs : known ? (run + idle) / 3600 : null;
+    return { idle: known ? idle : null, off: off, eng: eng, eff: eff >= 0.8 && eff <= 15 ? eff : 0 };
+  }
+  /** the points day by day: km, standing time, the halts that began that day */
+  function trackDays(T) {
+    const at = {}, P = T.pts, f = T.gps ? T.km / T.gps : 1;
+    let cur = null, a = 0, z = 0;
+    const row = t => {
+      if (t >= a && t < z) return cur;
+      const k = todayKey(new Date(t * 1000));
+      a = dayStart(k); z = dayStart(addDays(k, 1));
+      return (cur = at[k] = at[k] || { k: k, i: -1, km: 0, stand: 0, stops: [] });
+    };
+    for (let i = 0; i < P.length; i++) {
+      const r = row(P[i].t);
+      if (r.i < 0) r.i = i;
+      if (i && T.kind[i] !== 'stop') r.km += kmApart(P[i - 1].ll, P[i].ll) * f;
+    }
+    T.stops.forEach((s, i) => {
+      row(s.t0).stops.push(i);
+      for (let t = s.t0; t < s.t1;) { const r = row(t), e = Math.min(s.t1, z); r.stand += e - t; if (r.i < 0) r.i = s.a; r.at = r.at || s.ll; t = e; }
+    });
+    return Object.values(at).sort((x, y) => (x.k < y.k ? -1 : 1));
   }
   const tClock = t => clock(new Date(t * 1000));
-  /** the day in one strip: green driving, orange halted, grey no signal */
+  /** the days in one strip: green driving, orange halted, grey no signal */
   function trackStrip(T) {
-    const c = { drive: '#22c55e', stop: '#f59e0b', gap: '#cbd5e1' }, out = [];
+    const c = { drive: '#22c55e', stop: '#f59e0b', gap: '#cbd5e1' }, out = [], tiny = T.len / 300;
     let k = '', from = 0;
     for (let i = 1; i <= T.pts.length; i++) {
-      if (T.kind[i] === k) continue;
-      if (k) { const to = T.axis[i - 1] / (T.len || 1) * 100; out.push(c[k] + ' ' + from.toFixed(1) + '% ' + to.toFixed(1) + '%'); from = to; }
+      if (T.kind[i] === k || (k && i < T.pts.length && T.axis[i - 1] - from < tiny)) continue;
+      if (k) { const to = T.axis[i - 1]; out.push(c[k] + ' ' + (from / (T.len || 1) * 100).toFixed(1) + '% ' + (to / (T.len || 1) * 100).toFixed(1) + '%'); from = to; }
       k = T.kind[i] || '';
     }
     return 'linear-gradient(90deg,' + (out.length ? out.join(',') : c.stop + ',' + c.stop) + ')';
   }
+  const gpT = (gp, t) => (gp.multi ? prettyDate(todayKey(new Date(t * 1000))) + ', ' : '') + tClock(t);
+  /** which days: buttons, or from – to */
+  function rangeHtml(gp) {
+    const t = todayKey(), first = S.gps.first || '', n = Math.round((dayStart(gp.to) - dayStart(gp.from)) / 86400) + 1, inp = (k, v) => '<input type="date" data-p' + k + ' value="' + v + '" max="' + t + '" aria-label="' + k + '">';
+    const go = (d, dis, ch, l) => '<button type="button" data-pgo="' + addDays(gp.from, d) + ',' + (addDays(gp.to, d) > t ? t : addDays(gp.to, d)) + '"' + (dis ? ' disabled' : '') + ' aria-label="' + l + '">' + ch + '</button>';
+    return '<div class="pb-rng">' + RANGES.map(r => { const x = rangeOf(r[0]); return '<button type="button" data-prng="' + r[0] + '"' + (gp.rng === r[0] || (!gp.rng && x[0] === gp.from && x[1] === gp.to) ? ' class="on"' : '') + '>' + r[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="pb-day">' + go(-n, first && gp.from <= first, '‹', 'Earlier') + inp('from', gp.from) + '<i>to</i>' + inp('to', gp.to) + go(n, gp.to >= t, '›', 'Later') + '</div>' +
+      (first && !gp.load && (gp.from < first || (gp.rng === 'all' && first > addDays(t, -30))) ? '<div class="pb-old">Recording began on ' + esc(prettyDate(first)) + '. Days before it were not saved; every new day is added by itself.</div>' : '');
+  }
   function trackHtml(m) {
-    const gp = m.gp, T = gp.tr, today = todayKey(), d8 = s => { const x = String(s || ''); return x.length === 8 ? x.slice(0, 4) + '-' + x.slice(4, 6) + '-' + x.slice(6) : ''; }, first = d8(gp.first);
-    const day = gp.mode !== 'play' ? '' : '<div class="pb-day"><button type="button" data-pgo="' + addDays(gp.day, -1) + '"' + (first && gp.day <= first ? ' disabled' : '') + ' aria-label="The day before">‹</button><input type="date" data-pday value="' + gp.day + '" max="' + today + '"' + (first ? ' min="' + first + '"' : '') + '>' +
-      '<button type="button" data-pgo="' + addDays(gp.day, 1) + '"' + (gp.day >= today ? ' disabled' : '') + ' aria-label="The day after">›</button><span>' + (gp.day === today ? 'Today' : gp.day === addDays(today, -1) ? 'Yesterday' : prettyDate(gp.day)) + '</span></div>';
-    if (gp.load) return day + '<div class="pb-msg">Reading the way it went…</div>';
-    if (gp.err || !T || T.pts.length < 2) return day + '<div class="pb-msg">' + (gp.err ? esc(gp.err) : !gp.first ? '<b>Nothing recorded yet.</b><br>The way is being saved from now on — look again in about 15 minutes.' : '<b>No way saved for this vehicle on ' + esc(prettyDate(gp.day)) + '.</b><br>Recording began on ' + esc(prettyDate(first)) + '.') + '</div>';
-    const p0 = T.pts[0], p1 = T.pts[T.pts.length - 1], long = Math.max(1, ...T.stops.map(s => s.t1 - s.t0)), tile = (b, l) => '<div><b>' + b + '</b><small>' + l + '</small></div>';
-    const ev = (i, ic, t, h, sub) => '<button type="button" data-pstop="' + i + '"><i>' + ic + '</i><span><b>' + h + '</b><small>' + sub + '</small></span><em>' + t + '</em></button>';
-    return day + (gp.mode === 'play' ? '<div class="pb-bar"><button type="button" class="pb-go" data-pplay aria-label="Play">▶</button><div class="pb-sl"><div class="pb-strip" style="background:' + trackStrip(T) + '"></div><input type="range" data-pseek min="0" max="1000" value="0" aria-label="Time of the day"></div><select data-prate aria-label="How fast">' + [1, 2, 4, 8].map(x => '<option value="' + x + '"' + (x === gp.rate ? ' selected' : '') + '>' + x + '×</option>').join('') + '</select></div><div class="pb-now" data-pnow></div>'
-        : '<div class="pb-now" data-pnow></div>') +
+    const gp = m.gp, T = gp.tr, play = gp.mode === 'play', now = gp.to === todayKey(), first = S.gps.first, day = play ? rangeHtml(gp) : '';
+    if (gp.load) return day + '<div class="pb-msg" data-pmsg>Reading the way it went…</div>';
+    if (gp.err || !T || T.pts.length < 2) return day + '<div class="pb-msg">' + (gp.err ? esc(gp.err) : !first ? '<b>Nothing recorded yet.</b><br>The way is being saved from now on — look again in about 15 minutes.' : '<b>No way saved for this vehicle in these days.</b>' + (gp.from >= first ? '<br>Recording began on ' + esc(prettyDate(first)) + '.' : '')) + '</div>';
+    const P = T.pts, z = P.length - 1, long = Math.max(1, ...T.stops.map(s => s.t1 - s.t0)), tile = (b, l) => '<div><b>' + b + '</b><small>' + l + '</small></div>';
+    const ev = (i, ic, t, h, sub, c) => '<button type="button" data-pstop="' + i + '"' + (c ? ' class="' + c + '"' : '') + '><i>' + ic + '</i><span><b>' + h + '</b><small>' + sub + '</small></span><em>' + t + '</em></button>';
+    const at = ll => esc(gpsPlace({ ll: ll })), halt = i => { const s = T.stops[i];
+      return ev(s.a, i + 1, '<u>' + esc(hrMin(s.t1 - s.t0)) + '</u>', at(s.ll), tClock(s.t0) + ' – ' + (s.b === z ? 'still there at the last reading' : (gp.multi && todayKey(new Date(s.t0 * 1000)) !== todayKey(new Date(s.t1 * 1000)) ? prettyDate(todayKey(new Date(s.t1 * 1000))) + ', ' : '') + tClock(s.t1)) +
+        '<span class="pb-len"><span style="width:' + Math.max(4, Math.round((s.t1 - s.t0) / long * 100)) + '%"></span></span>'); };
+    const start = ev(0, 'S', tClock(P[0].t), 'Start · ' + at(P[0].ll), 'first place of ' + (gp.multi ? 'these days' : 'this day'), 'st'), end = ev(z, 'E', tClock(P[z].t), (now ? 'Now · ' : 'End · ') + at(P[z].ll), 'last place saved', 'en');
+    let list;
+    if (gp.multi) {   // several days: one line per day, its halts under it
+      const days = trackDays(T);
+      list = days.map((d, i) => '<details class="pb-dd"' + (days.length < 4 || i === days.length - 1 ? ' open' : '') + '><summary><b>' + esc(d.k === todayKey() ? 'Today' : prettyDate(d.k)) + '</b><span>' + tkm(d.km) + ' km</span><em>' + (d.stand ? 'halted ' + esc(hrMin(d.stand)) : 'no halt') + '</em></summary>' +
+        '<div class="pb-ev">' + (i ? '' : start) + d.stops.map(halt).join('') + (d.stops.length || !d.at ? '' : '<p>Stood the whole time at ' + at(d.at) + '</p>') + (i === days.length - 1 ? end : '') + '</div></details>').join('');
+    } else list = '<div class="pb-ev">' + start + T.stops.map((s, i) => halt(i)).join('') + end + '</div>';
+    const rates = gp.multi ? [4, 8, 16, 32, 64] : [1, 2, 4, 8, 16];
+    return day + (play ? '<div class="pb-bar"><button type="button" class="pb-go" data-pplay aria-label="Play">▶</button><div class="pb-sl"><div class="pb-strip" style="background:' + trackStrip(T) + '"></div><input type="range" data-pseek min="0" max="2000" value="0" aria-label="Time"></div><select data-prate aria-label="How fast">' + rates.map(x => '<option value="' + x + '"' + (x === gp.rate ? ' selected' : '') + '>' + x + '×</option>').join('') + '</select></div>' : '') +
+      '<div class="pb-now" data-pnow></div>' +
       '<div class="gp-body"><div class="pb-sum">' + tile(tkm(T.km) + ' km', 'Distance') + tile(hrMin(T.drive), 'Driving') + tile(hrMin(T.stand), 'Halted') + tile(T.max + ' km/h', 'Top speed') + '</div>' +
-      '<h4 class="pb-ht">' + (T.stops.length ? 'Halted at ' + T.stops.length + ' place' + (T.stops.length > 1 ? 's' : '') + ' <small>5 min or more · tap one to see it on the map</small>' : 'No halt of 5 min or more') + '</h4>' +
-      '<div class="pb-ev">' + ev(0, 'S', tClock(p0.t), 'Start · ' + esc(gpsPlace({ ll: p0.ll })), 'first place saved this day') +
-      T.stops.map((s, i) => ev(s.a, i + 1, '<u>' + esc(hrMin(s.t1 - s.t0)) + '</u>', esc(gpsPlace({ ll: s.ll })), tClock(s.t0) + ' – ' + (s.b === T.pts.length - 1 ? 'still there at the last reading' : tClock(s.t1)) +
-        '<span class="pb-len"><span style="width:' + Math.max(4, Math.round((s.t1 - s.t0) / long * 100)) + '%"></span></span>')).join('') +
-      ev(T.pts.length - 1, 'E', tClock(p1.t), (gp.day === today || gp.mode === 'track' ? 'Now · ' : 'End · ') + esc(gpsPlace({ ll: p1.ll })), 'last place saved') + '</div>' +
+      '<h4 class="pb-ht">' + (T.stops.length ? 'Halted at ' + T.stops.length + ' place' + (T.stops.length > 1 ? 's' : '') + ' <small>5 min or more · tap one to see it on the map' + (T.stops.length > TK.PINS ? ' (the ' + TK.PINS + ' longest are marked)' : '') + '</small>' : 'No halt of 5 min or more') + '</h4>' + list +
       '<div class="pb-key"><i style="--c:#16a34a"></i>driving <i style="--c:#dc2626"></i>over ' + TK.FAST + ' km/h <i style="--c:#d97706"></i>halted <i class="dash"></i>no signal</div></div>';
   }
-  async function openTrack(m, no, mode, day) {
-    const today = todayKey();
+  async function openTrack(m, no, mode, from, to, rng) {
+    const today = todayKey(), y = addDays(today, -1);
+    if (!from) {
+      rng = mode === 'play' ? rng || store.get('vpt_prange', '0') : '';
+      [from, to] = rng ? rangeOf(rng) : [new Date().getHours() < 6 ? y : today, today];
+    }
     gpLayers(m); gpEnd(m);
     m.map.closePopup(); m.dest.clearLayers(); m.ring.clearLayers();
-    const gp = m.gp = { no: no, mode: mode, day: day || today, load: true, u: 0, rate: store.get('vpt_prate', 2) };
+    const gp = m.gp = { no: no, mode: mode, from: from, to: to, rng: rng || '', load: true, u: 0 };
     m.map.getContainer().classList.add('mp-play');
     gpTall(m, true);
     gpDraw(m);
     try {
       if (!S.gps.track) throw new Error('Track Route / Play Back is not switched on yet: the new Code.gs has to be deployed once.');
-      const from = mode === 'track' && new Date().getHours() < 6 ? addDays(today, -1) : gp.day, r = await trackOf(no, from, gp.day);
-      gp.first = r.first; gp.tr = trackSum(r.pts.slice());
+      if (!S.gps.first) await trackOf(no, y, today);   // says since when there is anything
+      const first = S.gps.first || today;
+      if (rng === 'all') gp.from = first;
+      const lo = gp.from < first ? first : gp.from, pre = addDays(lo, -1);
+      if (gp.to >= lo) {
+        await trackOf(no, pre < first && lo !== today ? lo : pre, gp.to, (d, n) => { const x = m.gp === gp && n > 1 && gpBox(m).querySelector('[data-pmsg]'); if (x) x.textContent = 'Reading the way it went… ' + Math.round(d / n * 100) + '%'; });
+        trackLive(no);
+        gp.multi = lo !== gp.to;
+        gp.lo = lo;
+        gp.tr = trackSum(trackPts(no, lo, gp.to));
+      }
     } catch (e) {
       gp.err = String((e && e.message) || e);
       if (e.code === 'auth') { logoutLocal(); openLogin(); }
     }
     if (m.gp !== gp) return;
+    gp.rate = gp.multi ? store.get('vpt_prate2', 16) : store.get('vpt_prate', 2);
     gp.load = false;
     gpDraw(m);
     if (gp.tr && gp.tr.pts.length > 1) trackDraw(m, true);
@@ -5232,55 +5358,77 @@
     m.map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [40, 64], paddingBottomRight: [40 + p.r, 30 + p.b], maxZoom: 14 });
   }
   function trackDraw(m, fit) {
-    const L = window.L, T = m.gp.tr, P = T.pts, n = P.length, col = { drive: '#16a34a', fast: '#dc2626', gap: '#64748b' };
+    const L = window.L, gp = m.gp, T = gp.tr, P = T.pts, n = P.length, play = gp.mode === 'play';
     m.track.clearLayers();
-    // each piece of the same kind is one line
-    const runs = [];
+    T.LL = P.map(p => L.latLng(p.ll[0], p.ll[1]));
+    // every kind of road is one line in pieces (few things to draw, however many days)
+    const parts = { drive: [], fast: [], gap: [] };
+    let was = '';
     for (let i = 1; i < n; i++) {
-      const k = T.kind[i] === 'stop' ? 'drive' : T.kind[i] === 'gap' ? 'gap' : Math.min(P[i].sp, P[i - 1].sp) > TK.FAST ? 'fast' : 'drive', r = runs[runs.length - 1];
-      if (r && r.k === k) r.pts.push(P[i].ll); else runs.push({ k: k, pts: [P[i - 1].ll, P[i].ll] });
+      const k = T.kind[i] === 'stop' ? 'drive' : T.kind[i] === 'gap' ? 'gap' : Math.min(P[i].sp, P[i - 1].sp) > TK.FAST ? 'fast' : 'drive', r = parts[k];
+      if (k === was) r[r.length - 1].push(P[i].ll); else r.push([P[i - 1].ll, P[i].ll]);
+      was = k;
     }
-    const all = P.map(p => p.ll), add = x => m.track.addLayer(x);
-    add(L.polyline(all, { color: '#fff', weight: 8, opacity: .85, interactive: false, className: 'tk' }));
-    runs.forEach(r => add(L.polyline(r.pts, { color: col[r.k], weight: r.k === 'gap' ? 3 : 4.5, dashArray: r.k === 'gap' ? '6 8' : null, interactive: false, className: 'tk' })));
-    if (m.gp.mode === 'play') add(m.done = L.polyline([], { color: '#1b1e4f', weight: 5, interactive: false, className: 'tk' }));
+    const thin = a => (n > 1500 ? simplify(a, 0.0002) : a), all = P.map(p => p.ll), add = x => m.track.addLayer(x), line = (pts, o) => add(L.polyline(pts, Object.assign({ interactive: false, className: 'tk' }, o)));
+    line(thin(all), { color: '#fff', weight: 8, opacity: .85 });
+    [['drive', '#16a34a'], ['fast', '#dc2626'], ['gap', '#64748b']].forEach(c => { if (parts[c[0]].length) line(parts[c[0]].map(thin), { color: c[1], weight: c[0] === 'gap' ? 3 : 4.5, dashArray: c[0] === 'gap' ? '6 8' : null }); });
+    m.done = m.tail = null;
+    if (play) { const o = { color: '#1b1e4f', weight: 5, interactive: false, className: 'tk' }; add(m.done = L.polyline([], o)); add(m.tail = L.polyline([], o)); }
     const mark = (ll, h, c, tip, z) => { const k = L.marker(ll, { zIndexOffset: z, icon: L.divIcon({ className: 'mk tk', iconSize: null, html: '<div class="tk-stop" style="--c:' + c + '">' + h + '</div>' }) }); k.bindPopup(tip, { className: 'mp-pop', maxWidth: 240 }); add(k); };
-    T.stops.forEach((s, i) => mark(s.ll, i + 1, '#d97706', '<b>Halt ' + (i + 1) + ' · ' + esc(gpsPlace({ ll: s.ll })) + '</b><br>' + tClock(s.t0) + ' – ' + tClock(s.t1) + ' · <b>' + esc(hrMin(s.t1 - s.t0)) + '</b><br><a target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + s.ll.join(',') + '">Google Maps</a>', 100));
-    mark(P[0].ll, 'S', '#15803d', '<b>Start</b> · ' + tClock(P[0].t) + '<br>' + esc(gpsPlace({ ll: P[0].ll })), 200);
-    if (m.gp.mode === 'play') mark(P[n - 1].ll, 'E', '#b91c1c', '<b>' + (m.gp.day === todayKey() ? 'Now' : 'End') + '</b> · ' + tClock(P[n - 1].t) + '<br>' + esc(gpsPlace({ ll: P[n - 1].ll })), 150);
-    m.head = L.marker(P[0].ll, { interactive: false, zIndexOffset: 5000, icon: L.divIcon({ className: 'mk tk', iconSize: null, html: '<div class="tk-head"><i>➤</i><b></b></div>' }) });
+    const least = T.stops.length > TK.PINS ? T.stops.map(s => s.t1 - s.t0).sort((a, b) => b - a)[TK.PINS - 1] : 0;
+    T.stops.forEach((s, i) => { if (s.t1 - s.t0 >= least) mark(s.ll, i + 1, '#d97706', '<b>Halt ' + (i + 1) + ' · ' + esc(gpsPlace({ ll: s.ll })) + '</b><br>' + gpT(gp, s.t0) + ' – ' + gpT(gp, s.t1) + ' · <b>' + esc(hrMin(s.t1 - s.t0)) + '</b><br><a target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + s.ll.join(',') + '">Google Maps</a>', 100); });
+    mark(P[0].ll, 'S', '#15803d', '<b>Start</b> · ' + gpT(gp, P[0].t) + '<br>' + esc(gpsPlace({ ll: P[0].ll })), 200);
+    if (play) mark(P[n - 1].ll, 'E', '#b91c1c', '<b>' + (gp.to === todayKey() ? 'Now' : 'End') + '</b> · ' + gpT(gp, P[n - 1].t) + '<br>' + esc(gpsPlace({ ll: P[n - 1].ll })), 150);
+    m.head = L.marker(P[0].ll, { interactive: false, zIndexOffset: 5000, icon: L.divIcon({ className: 'mk tk tk-go', iconSize: null, html: '<div class="tk-head"><i>➤</i><b></b></div>' }) });
     add(m.head);
+    gp.d0 = -1; gp.deg = null;
     if (fit) trackFit(m, all);
-    playAt(m, m.gp.mode === 'play' ? 0 : T.len);
+    playAt(m, play ? 0 : T.len);
   }
-  /** the film at u (on its time axis): the lorry, the line behind it, the clock */
-  function playAt(m, u, follow) {
-    const gp = m.gp, T = gp && gp.tr, P = T && T.pts;
+  /** the film at u (on its time axis): the lorry, the line behind it, the clock. jump: not the next picture but another place */
+  function playAt(m, u, jump) {
+    const gp = m.gp, T = gp && gp.tr, P = T && T.pts, L = window.L;
     if (!P || P.length < 2 || !m.head) return;
     u = Math.max(0, Math.min(T.len, u));
     gp.u = u;
     let a = 0, b = P.length - 1;
     while (b - a > 1) { const c = (a + b) >> 1; if (T.axis[c] <= u) a = c; else b = c; }
     const w = T.axis[b] - T.axis[a], f = w ? Math.min(1, (u - T.axis[a]) / w) : 1, A = P[a], B = P[b], kind = T.kind[b];
-    const ll = [A.ll[0] + (B.ll[0] - A.ll[0]) * f, A.ll[1] + (B.ll[1] - A.ll[1]) * f], t = A.t + (B.t - A.t) * f, sp = f > 0.5 ? B.sp : A.sp;
-    m.head.setLatLng(ll);
-    const tick = performance.now(), slow = LITE ? 3 : IS_PHONE ? 2 : 1;
-    if (m.done && (follow || !gp.on || (gp.di !== a && tick - (gp.lineAt || 0) > 180 * slow))) { gp.di = a; gp.lineAt = tick; m.done.setLatLngs(P.slice(0, a + 1).map(p => p.ll).concat([ll])); }
-    const el = m.head.getElement(), st = kind === 'stop' ? T.stops.find(s => s.a <= a && b <= s.b) : null;
+    const ll = [A.ll[0] + (B.ll[0] - A.ll[0]) * f, A.ll[1] + (B.ll[1] - A.ll[1]) * f], t = A.t + (B.t - A.t) * f, cur = L.latLng(ll[0], ll[1]);
+    const tick = performance.now(), slow = LITE ? 3 : IS_PHONE ? 2 : 1, still = jump || !gp.on, el = m.head.getElement(), st = kind === 'stop' ? T.stops.find(s => s.a <= a && b <= s.b) : null;
+    // the lorry: between the pixels too, so it glides; its nose turns, it does not jump
+    m.head._latlng = cur;
     if (el) {
-      if (kmApart(A.ll, B.ll) > 0.02 && kind !== 'stop') el.querySelector('i').style.transform = 'rotate(' + (Math.atan2((B.ll[1] - A.ll[1]) * Math.cos(A.ll[0] * Math.PI / 180), B.ll[0] - A.ll[0]) * 180 / Math.PI - 90).toFixed(0) + 'deg)';
-      el.querySelector('b').textContent = shortNo(gp.no) + ' · ' + (st ? 'standing' : kind === 'gap' ? 'no signal' : sp + ' km/h');
-      el.firstChild.classList.toggle('stand', !!st || sp < 3);
+      if (!m.map._animatingZoom) L.DomUtil.setPosition(el, m.map.project(cur).subtract(m.map.getPixelOrigin()));
+      const ui = m.head.ui = m.head.ui || { i: el.querySelector('i'), b: el.querySelector('b'), box: el.firstChild };
+      if (kind !== 'stop' && kmApart(A.ll, B.ll) > 0.02) {
+        const to = Math.atan2((B.ll[1] - A.ll[1]) * Math.cos(A.ll[0] * Math.PI / 180), B.ll[0] - A.ll[0]) * 180 / Math.PI - 90;
+        gp.deg = gp.deg == null || still ? to : gp.deg + (((to - gp.deg) % 360 + 540) % 360 - 180) * Math.min(1, (tick - (gp.turnAt || tick)) / 110);
+        ui.i.style.transform = 'rotate(' + gp.deg.toFixed(1) + 'deg)';
+      }
+      gp.turnAt = tick;
     }
-    if (gp.on && !follow && tick - (gp.txtAt || 0) < 130 * slow && u < T.len) return;
+    // the line behind it: a long finished part, and a short one that grows
+    if (m.done && (still || tick - (gp.lineAt || 0) > 55 * slow)) {
+      gp.lineAt = tick;
+      if (gp.d0 < 0 || a < gp.d0 || a - gp.d0 > 100) { gp.d0 = a; m.done.setLatLngs(T.LL.slice(0, a + 1)); }
+      m.tail.setLatLngs(T.LL.slice(gp.d0, a + 1).concat([cur]));
+    }
+    if ((gp.on || jump) && Date.now() - (gp.pan || 0) > 1000) {   // the map goes along before the lorry is out of the picture
+      const c = m.map.latLngToContainerPoint(cur), s = m.map.getSize(), p = gpPads(m), W = s.x - p.r, H = s.y - p.b, mx = Math.min(110, W * 0.2), my = Math.min(100, H * 0.24);
+      if (c.x < mx || c.y < my + 20 || c.x > W - mx || c.y > H - my) {
+        gp.pan = Date.now();
+        const r = ((gp.deg || 0) + 90) * Math.PI / 180, far = still ? 0 : 0.2;   // more room ahead of it than behind
+        m.map.panTo(m.map.unproject(m.map.project(cur).add([p.r / 2 + Math.sin(r) * W * far, p.b / 2 - Math.cos(r) * H * far])), { animate: true, duration: still ? .5 : 1.1, easeLinearity: .5 });
+      }
+    }
+    if (!still && tick - (gp.txtAt || 0) < 130 * slow && u < T.len) return;
     gp.txtAt = tick;
+    const sp = Math.round(A.sp + (B.sp - A.sp) * f), ui = m.head.ui, txt = shortNo(gp.no) + ' · ' + (st ? 'standing' : kind === 'gap' ? 'no signal' : sp + ' km/h');
+    if (ui && ui.txt !== txt) { ui.txt = txt; ui.b.textContent = txt; ui.box.classList.toggle('stand', !!st || sp < 3); }
     const box = gpBox(m), now = box.querySelector('[data-pnow]'), rng = box.querySelector('[data-pseek]');
-    if (now) now.innerHTML = '<b>' + tClock(t) + '</b> <span>' + (st ? 'standing ' + esc(hrMin(st.t1 - st.t0)) : kind === 'gap' ? 'no signal' : sp + ' km/h') + ' · ' + esc(gpsPlace({ ll: ll })) + '</span>';
-    if (rng && document.activeElement !== rng || rng && gp.on) rng.value = T.len ? Math.round(u / T.len * 1000) : 0;
-    if ((gp.on || follow) && Date.now() - (gp.pan || 0) > 700) {   // stay on it when it runs out of the picture
-      const c = m.map.latLngToContainerPoint(ll), z = m.map.getSize(), p = gpPads(m);
-      if (c.x < 40 || c.y < 60 || c.x > z.x - p.r - 40 || c.y > z.y - p.b - 40) { gp.pan = Date.now(); m.map.panTo(m.map.unproject(m.map.project(ll).add([p.r / 2, p.b / 2])), { animate: true, duration: .4 }); }
-    }
+    if (now) now.innerHTML = '<b>' + gpT(gp, t) + '</b> <span>' + (st ? 'standing ' + esc(hrMin(st.t1 - st.t0)) : kind === 'gap' ? 'no signal' : sp + ' km/h') + ' · ' + esc(gpsPlace({ ll: ll })) + '</span>';
+    if (rng && (gp.on || document.activeElement !== rng)) rng.value = T.len ? Math.round(u / T.len * 2000) : 0;
   }
   function playOn(m, on) {
     const gp = m.gp, b = m.map.getContainer().querySelector('[data-pplay]');
@@ -5293,9 +5441,9 @@
     const step = t => {
       if (m.gp !== gp || !gp.on) return;
       if (!m.map.getContainer().clientWidth) { playOn(m, false); return; }   // another tab of the website
-      if (t - last < (LITE ? 75 : IS_PHONE ? 45 : 25)) { requestAnimationFrame(step); return; }
+      if (LITE && t - last < 45) { requestAnimationFrame(step); return; }
       if (IS_PHONE && !LITE) {   // this phone does not keep up: lighter from now on
-        late = t - last > 160 ? late + 1 : Math.max(0, late - 0.2);
+        late = t - last > 120 ? late + 1 : Math.max(0, late - 0.2);
         if (late > 8) { LITE = true; store.set('vpt_lite', true); document.documentElement.classList.add('lite'); }
       }
       const dt = Math.min(200, Math.max(0, t - last)) / 1000;
@@ -5311,14 +5459,33 @@
     const gp = m.gp, g = S.gps.by[gp.no], T = gp.tr;
     const h = m.map.getContainer().querySelector('.gp-h');
     if (h) h.outerHTML = gpHead(m, 'Track Route — live');
-    if (!T || !g || !T.pts.length || g.t <= T.pts[T.pts.length - 1].t) return;
-    gp.tr = trackSum(T.pts.concat([{ t: g.t, ll: g.ll, sp: g.sp, on: g.on, odo: g.odo || 0 }]));
+    if (gp.load || !g || !gp.lo) return;
+    const had = T ? T.pts.length : 0;
+    trackLive(gp.no);
+    gp.tr = trackSum(trackPts(gp.no, gp.lo, gp.to));
+    if (gp.tr.pts.length < 2) return;
     const b = m.map.getContainer().querySelector('.mp-gp .gp-body'), y = b ? b.scrollTop : 0;
     gpDraw(m);
-    trackDraw(m, false);
+    trackDraw(m, had < 2);
     playAt(m, gp.tr.len, true);
     const nb = m.map.getContainer().querySelector('.mp-gp .gp-body');
     if (nb) nb.scrollTop = y;
+  }
+  /** Today's Statistics in the panel */
+  function gpStat(m, ask) {
+    const gp = m.gp, no = gp.no, g = S.gps.by[no], t = todayKey(), box = () => m.gp === gp && gp.mode === 'info' && m.map.getContainer().querySelector('[data-gpst]');
+    const show = () => {
+      const el = box();
+      if (!el || !trackMem[no + t]) return;
+      trackLive(no);
+      const T = trackSum(trackPts(no, t, t)), P = T.pts, cell = (b, l) => '<div><b>' + b + '</b><small>' + l + '</small></div>';
+      if (P.length < 2 || P[P.length - 1].t - P[0].t < 300) { el.innerHTML = '<h4>Today’s Statistics</h4><p>Being recorded — the first figures come in about 10 minutes.</p>'; return; }
+      const s = trackStat(T, g.tank);
+      el.innerHTML = '<h4>Today’s Statistics' + (P[0].t > dayStart(t) + 1200 ? ' <small>since ' + tClock(P[0].t) + '</small>' : '') + '</h4><div class="gp-grid">' + cell((T.km < 100 ? Math.round(T.km * 10) / 10 : tkm(T.km)) + ' kms', 'Distance Travelled') +
+        (s.idle == null ? '' : cell(esc(hrMin(s.idle)), 'Idling Duration')) + cell(esc(hrMin(s.off)), 'Stoppage Duration') + (s.eng == null ? '' : cell(s.eng.toFixed(1), 'Engine Run Hrs')) + (s.eff ? cell('~' + s.eff.toFixed(1) + ' Km/L', 'Fuel Efficiency') : '') + cell(T.max + ' Km/Hr', 'Top Speed') + '</div>';
+    };
+    show();
+    if (ask && S.gps.track) trackOf(no, addDays(t, -1), t).then(show, () => { /* the rest of the panel is there anyway */ });
   }
 
   async function renderRouteMap() {
