@@ -2136,3 +2136,18 @@ body.map-full .view { animation: none; transform: none; }   /* a transformed par
 .mk-office i { font-style: normal; font-size: 13px; }
 .mk-office span { background: var(--orange); border-radius: 999px; padding: 0 6px; font: 700 11px/1.4 var(--font); letter-spacing: 0; }
 .mk-office span:empty { display: none; }
+/* live GPS (FleetEdge): a green dot on a truck heard of in the last half hour, its GPS line in the windows and details */
+.mk-one.live { position: relative; }
+.mk-one.live::after { content: ''; position: absolute; right: -2px; top: -2px; width: 9px; height: 9px; border-radius: 50%; background: #16a34a; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(16, 24, 40, .35); }
+.mp-v small.mp-g { color: #15803d; font-weight: 600; white-space: normal; }
+.gps-line { background: #f0fdf4; border: 1px solid #bbf7d0; border-left: 5px solid #16a34a; border-radius: 12px; padding: 10px 14px; }
+.gps-line.old { background: #fffbeb; border-color: #fde68a; border-left-color: #d97706; }
+.gps-line.off { background: var(--card); border-color: var(--line); color: var(--muted); font-size: 13px; }
+.gps-t { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.gps-t i { width: 9px; height: 9px; border-radius: 50%; background: #16a34a; }
+.gps-line.old .gps-t i { background: #d97706; }
+.gps-p { font: 700 20px/1.25 var(--cond); letter-spacing: .3px; }
+.gps-p small { font: 500 13px var(--font); color: var(--muted); letter-spacing: 0; }
+.gps-w { font-size: 13px; font-weight: 600; color: #b45309; }
+.gps-b { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+[data-gps]:empty { display: none; }

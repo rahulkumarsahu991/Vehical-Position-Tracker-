@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v117';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v118';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -1493,6 +1493,7 @@
     if (!v) { closeDetail(); return; }
     const c = CAT[v.cat], p = S.active[v.vno], d = doing(v);
     if (v.cat === 'loading') loadSince(v.vno);
+    loadGps();   // where it really is, now
     const kv = [
       ['Caller', v.callerName], ['Call time', shortTime(v.callTime)], ['Follow-up', shortTime(v.followUp)],
       ['Status', v.status + (v.onTime ? ' · ' + v.onTime : '')], ['Loading date', v.cat === 'loading' ? LS_MARK : ''], ['From', v.from], ['To', v.to],
@@ -1507,6 +1508,7 @@
       '<div class="sh-body">' +
       '<div class="where-big" style="border-left:5px solid ' + c.color + '"><div class="lbl">Vehicle kaha hai · where is it now</div><div class="loc">' + esc(v.where || d.loc || '—') + '</div><div class="doing">' +
         esc(c.label + (v.from && v.to ? ' · ' + v.from + ' → ' + v.to : v.from ? ' · from ' + v.from : v.to ? ' · to ' + v.to : '') + (v.item ? ' · ' + v.item : '')) + '</div></div>' +
+      '<div data-gps="' + esc(v.vno) + '">' + gpsHtml(v.vno) + '</div>' +
       (v.phoneDigits ? '<div class="quick"><a href="tel:+91' + v.phoneDigits + '" class="btn call-btn">' + ICO.phone + 'Call ' + esc((v.driver || 'driver').split(' ')[0]) + '</a>' +
         '<a href="' + esc(waLink(v)) + '" target="_blank" rel="noopener" class="btn wa-btn">' + ICO.wa + 'WhatsApp' + (p && p.program ? ' program' : '') + '</a></div>' : '') +
       '<div class="card"><h4>Program</h4>' + progEditor(v, true) + '</div>' + detailMsgsHtml(v) +
@@ -1959,6 +1961,8 @@
         S.drawPass = !!ping.routePass; store.set('vpt_draw_pass', S.drawPass);
         if (S.view === 'draw') renderDrawList();
       }
+      S.gps.on = !!(ping.gps && ping.gps.on); store.set('vpt_gps_on', S.gps.on);   // Code.gs "fleet-19" with the FleetEdge key in
+      if (S.gps.on && gpsWanted()) loadGps();
       S.batchOk = !!ping.batch; store.set('vpt_batch_ok', S.batchOk);   // Code.gs "batch-1": many vehicles' programs in one call
       loadDrawn(true);
     } catch (e) { return; } // offline: keep what we knew
@@ -4077,8 +4081,99 @@
     }
     return best && Math.sqrt(bd) * 111 <= maxKm ? best : null;
   }
-  /** where a truck stands on the map: its current town, moved onto its own route's road when the town is on it */
+  /* ---- live GPS (v118 + Code.gs fleet-19): where each vehicle really is, from Tata FleetEdge through the Apps Script —
+   *  only for somebody logged in, only while a map or a vehicle's details are open, once a minute. A vehicle FleetEdge
+   *  does not know, or not heard of for a day, stays at its Calling Sheet town as before. */
+  S.gps = { on: !!store.get('vpt_gps_on', false), at: 0, asked: 0, busy: false, err: '', by: {} };
+  const GPS_MS = 60000, GPS_DAY = 86400, GPS_NOW = 1800;   // seen in the last half hour = live, in the last day = still used
+  const gpsAge = g => Date.now() / 1000 - g.t;
+  const gpsOf = v => { const g = v && S.gps.by[v.vno]; return g && (!g.t || gpsAge(g) < GPS_DAY) ? g : null; };
+  const gpsFresh = g => !!g.t && gpsAge(g) < GPS_NOW;
+  const PLACE_PTS = (() => { const at = {}; Object.keys(PLACES).forEach(k => { const c = PLACES[k].join(); at[c] = at[c] || [k, PLACES[k]]; }); return Object.values(at); })();
+  /** a GPS point in words: the nearest place the map knows — "KESHKAL", or "KESHKAL · 14 km" when that far from it */
+  function gpsPlace(g) {
+    if (g.near == null) {
+      let km = Infinity, name = '';
+      PLACE_PTS.forEach(p => { const d = kmApart(g.ll, p[1]); if (d < km) { km = d; name = p[0]; } });
+      g.near = !name ? '' : km < 1.5 ? name : name + ' · ' + Math.max(2, Math.round(km)) + ' km';
+    }
+    return g.near;
+  }
+  function gpsAgo(g) {
+    if (!g.t) return 'time not given';
+    const m = Math.max(0, Math.round(gpsAge(g) / 60));
+    return m < 2 ? 'just now' : m < 60 ? m + ' min ago' : Math.floor(m / 60) + ' hr ago';
+  }
+  /** "42 km/h · just now" / "standing, engine off · 12 min ago" / "last seen 3 hr ago" */
+  function gpsText(g) {
+    if (g.t && !gpsFresh(g)) return 'last seen ' + gpsAgo(g);
+    return (g.sp >= 3 ? g.sp + ' km/h' : 'standing' + (g.on === 1 ? ', engine on' : g.on === 0 ? ', engine off' : '')) + ' · ' + gpsAgo(g);
+  }
+  const gpsMoving = g => g && gpsFresh(g) && g.sp >= 3;
+  /** the line in a vehicle's details */
+  function gpsHtml(vno) {
+    const G = S.gps, v = S.byVno[vno], g = v && gpsOf(v);
+    if (!G.on || !v) return '';
+    if (!g) return '<div class="gps-line off">📡 ' + (G.at ? 'No live GPS for this vehicle from FleetEdge' : G.err ? 'Live GPS did not come: ' + esc(G.err) : 'Reading live GPS…') + '</div>';
+    // the sheet's town far from the GPS: the call is old, or the place told was not right
+    const t = v.cur && placeOn(v.cur, placeLL(v.from, true), placeLL(v.to, true), true), off = t ? Math.round(kmApart(t, g.ll)) : 0;
+    return '<div class="gps-line' + (gpsFresh(g) ? '' : ' old') + '"><div class="gps-t"><i></i><b>Live GPS</b> <span>' + esc(gpsText(g)) + '</span></div>' +
+      '<div class="gps-p">' + esc(gpsPlace(g) || g.ll.join(', ')) + (g.fuel != null ? '<small> · fuel ' + g.fuel + '%</small>' : '') + '</div>' +
+      (off > 40 ? '<div class="gps-w">⚠ Calling Sheet says ' + esc(v.cur) + ' — ' + off + ' km from here</div>' : '') +
+      '<div class="gps-b"><button type="button" class="btn sm navy" data-gpsmap="' + esc(vno) + '">Show on the map</button>' +
+      '<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + g.ll.join(',') + '">Google Maps</a></div></div>';
+  }
+  /** the line under a map: how many trucks stand at their GPS place, and since when */
+  function gpsNote(vs) {
+    const G = S.gps, town = 'trucks stand at their current location from the Calling Sheet (town, not GPS). ';
+    if (!G.on) return town;
+    if (!G.at) return G.err ? '⚠ Live GPS did not come (' + esc(G.err) + ') — ' + town : 'reading live GPS… until then ' + town;
+    const n = (vs || []).filter(gpsOf).length, k = (vs || []).length - n;
+    return '📡 <b>Live GPS</b> from FleetEdge for ' + n + ' of ' + (n + k) + ' trucks, read ' + clock(new Date(G.at)) + (G.err ? ' <b>(not renewed: ' + esc(G.err) + ')</b>' : '') +
+      (k ? '; the other ' + k + ' stand at their Calling Sheet town' : '') + '. “KESHKAL · 14 km” = 14 km from Keshkal. ';
+  }
+  const gpsWanted = () => !document.hidden && ((S.view === 'route' && S.rmode === 'map') || (S.view === 'hub' && S.hview === 'map') || !!S.detail);
+  async function loadGps() {
+    const G = S.gps;
+    if (LOCAL || !G.on || !S.auth.token || G.busy || Date.now() - G.asked < (G.err ? 1.5 * GPS_MS : GPS_MS)) return;
+    G.busy = true; G.asked = Date.now();
+    const first = !G.at;
+    try {
+      const r = await api('fleetLive', { token: S.auth.token }), by = {};
+      (r.v || []).forEach(x => { by[x[0]] = { ll: [x[1], x[2]], sp: x[3] || 0, on: x[4], t: x[5] || 0, fuel: x[6] }; });
+      G.by = by; G.at = r.at || Date.now(); G.err = r.err || '';
+    } catch (e) {
+      G.err = String((e && e.message) || e);
+      if (e.code === 'auth') { logoutLocal(); openLogin(); }
+    }
+    G.busy = false;
+    gpsShow(first && !!G.at);
+  }
+  /** new places: the open details' GPS line, the trucks on the open map (the first time the whole map: a searched truck
+   *  is flown to where it really is) */
+  function gpsShow(all) {
+    $$('[data-gps]').forEach(el => { el.innerHTML = gpsHtml(el.dataset.gps); });
+    if (all && S.view === 'route' && S.rmode === 'map') { renderRouteMap(); return; }
+    if (all && S.view === 'hub' && S.hview === 'map' && S.hub) { renderHubMap(hubData(S.hmode, S.hub)); return; }
+    ['routeMap', 'hubMap'].forEach(id => { if (MAPS[id]) gpsMarks(id); });
+  }
+  function gpsMarks(id) {
+    const m = MAPS[id], el = m.map.getContainer(), nt = $('#' + id + 'Note [data-gpsnote]');
+    if (!m.vs || !el.clientWidth) return;
+    if (nt) nt.innerHTML = gpsNote(m.vs);
+    clearTimeout(m.gpsT);
+    // a window or a fanned-out group is open, or the map is moving: not from under the finger — a little later
+    if (el.querySelector('.leaflet-popup') || m.trucks._spiderfied || el.classList.contains('mp-moving')) { m.gpsT = setTimeout(() => gpsMarks(id), 3000); return; }
+    m.trucks.clearLayers();
+    truckMarks(m, m.vs);
+    declutterSoon(m);
+  }
+
+  /** where a truck stands on the map: its live GPS place, else its current town, moved onto its own route's road when
+   *  the town is on it */
   function truckAt(v, m) {   // m: only onto a road that is on this map
+    const gp = gpsOf(v);
+    if (gp) return gp.ll;
     const ll = truckTown(v);
     if (!ll) return null;
     const a = placeLL(v.from, true), b = placeLL(v.to, true), rd = road(a, b);
@@ -4108,8 +4203,10 @@
     vs.forEach(v => {
       const a = truckTown(v), b = target(v);
       if (!a || !b || kmApart(a, b) < 15) return;
+      const gp = gpsOf(v), at = gp ? gp.ll : a;
+      if (gp && kmApart(gp.ll, a) > 40) return;   // it is not at the sheet's town: no way drawn from there
       const f = placeLL(v.from, true), t = placeLL(v.to, true), own = road(f, t), ok = own && m.drawn.has(roadKey(f, t));
-      if (ok && (m.ways[roadKey(f, t)] || [own.pts]).some(pts => snapOn(pts, a, 30))) return;   // already on a road shown
+      if (ok && (m.ways[roadKey(f, t)] || [own.pts]).some(pts => snapOn(pts, at, 30))) return;   // already on a road shown
       const k = roadKey(a, b);
       if (m.drawn.has(k)) return;
       (legs[k] = legs[k] || { a: a, b: b, name: v.cur || '', vs: [] }).vs.push(v);
@@ -4503,9 +4600,12 @@
    *  per place. Zoomed out: one truck = a small lorry with its number, more = a pill with a count per status. Zoomed in
    *  (CARD_Z): a card — the place, then each truck's number and status (tap one: its details; tap "+n more": all) */
   function truckMarks(m, vs) {
-    const L = window.L, at = {}, lost = {};
+    const L = window.L, at = {}, lost = {}, own = [];   // own: trucks with a live GPS place
     m.vmk = {};   // vehicle → its marker (the Status box flies to it)
+    m.vs = vs;    // put on the map again when new GPS places come
     vs.forEach(v => {
+      const gp = gpsOf(v);
+      if (gp) { own.push({ ll: gp.ll, name: gpsPlace(gp), vs: [v], gps: true }); return; }
       const name = v.cur || (v.cat === 'loading' ? v.from : v.cat === 'unloading' ? v.to : '');
       const ll = truckAt(v, m);
       if (!ll) { (lost[name || 'No current location'] = lost[name || 'No current location'] || []).push(v); return; }
@@ -4515,24 +4615,26 @@
       g.vs.push(v);
     });
     // places a stone's throw apart (two names for one spot, a village by its town): one marker, never one card on another
+    // (GPS places: only trucks standing together, half a kilometre)
     const groups = [];
-    Object.values(at).sort((a, b) => b.vs.length - a.vs.length).forEach(g => {
-      const near = groups.find(x => kmApart(x.ll, g.ll) < 3);
+    Object.values(at).concat(own).sort((a, b) => b.vs.length - a.vs.length).forEach(g => {
+      const near = groups.find(x => kmApart(x.ll, g.ll) < (g.gps || x.gps ? 0.5 : 3));
       if (!near) { groups.push(g); return; }
       near.vs.push(...g.vs);
+      if (g.gps || near.gps) { if (!g.gps) { near.name = g.name || near.name; near.gps = false; } return; }   // the sheet's name for the spot wins
       if (g.name && !near.name.split(' · ').includes(g.name)) near.name = near.name ? near.name + ' · ' + g.name : g.name;
     });
     groups.forEach(g => {
-      const n = g.vs.length, list = byStatus(g.vs), v = list[0];
-      const small = n === 1 ? '<div class="mk-one" style="--c:' + CAT[v.cat].color + '">' + ICO.truck + '<span>' + esc(shortNo(v.vno)) + '</span></div>' : pillHtml(list);
+      const n = g.vs.length, list = byStatus(g.vs), v = list[0], g1 = n === 1 && gpsOf(v);
+      const small = n === 1 ? '<div class="mk-one' + (g1 && gpsFresh(g1) ? ' live' : '') + '" style="--c:' + CAT[v.cat].color + '">' + ICO.truck + '<span>' + esc(shortNo(v.vno)) + '</span></div>' : pillHtml(list);
       const card = '<div class="mk-card"><div class="mk-card-h">' + ICO.pin + '<b>' + esc(g.name || '?') + '</b><span>' + n + '</span></div>' +
-        list.slice(0, CARD_MAX).map(x => '<button type="button" class="mk-v" data-v="' + esc(x.vno) + '" style="--c:' + CAT[x.cat].color + '"><i></i><b>' + esc(shortNo(x.vno)) + '</b><small>' + esc(CAT_SHORT[x.cat] || CAT[x.cat].label) + '</small></button>').join('') +
+        list.slice(0, CARD_MAX).map(x => '<button type="button" class="mk-v" data-v="' + esc(x.vno) + '" style="--c:' + CAT[x.cat].color + '"><i></i><b>' + esc(shortNo(x.vno)) + '</b><small>' + esc(gpsMoving(gpsOf(x)) ? gpsOf(x).sp + ' km/h' : CAT_SHORT[x.cat] || CAT[x.cat].label) + '</small></button>').join('') +
         (n > CARD_MAX ? '<div class="mk-more">+' + (n - CARD_MAX) + ' more · tap to see all</div>' : '') + '</div>';
       const mk = L.marker(g.ll, { icon: L.divIcon({ className: 'mk', iconSize: null, html: '<div class="mk-in mk-grp"><div class="mk-sum">' + small + '</div>' + card + '</div>' }),
         zIndexOffset: 2000 + n, riseOnHover: true, vs: g.vs });   // over the OFFICE tag: zoomed in, the card says who is there
       const c = {};
       list.forEach(x => { c[x.cat] = (c[x.cat] || 0) + 1; });
-      mk.bindTooltip(esc(g.name) + ' · ' + Object.keys(c).map(x => c[x] + ' ' + esc(CAT[x].label)).join(' · '), { direction: 'top', offset: [0, -16] });
+      mk.bindTooltip(esc(g.name) + ' · ' + Object.keys(c).map(x => c[x] + ' ' + esc(CAT[x].label)).join(' · ') + (g1 ? ' · 📡 ' + esc(gpsText(g1)) : ''), { direction: 'top', offset: [0, -16] });
       mk.bindPopup(() => mapPopup(g.name, g.vs, 'Here now'), { maxWidth: 290, className: 'mp-pop' });
       mk.on('click', e => { if (e.originalEvent && e.originalEvent.target.closest('.mk-v')) mk.closePopup(); });   // a truck in the card: its details only
       list.forEach(x => { m.vmk[x.vno] = mk; });
@@ -4558,7 +4660,7 @@
     return '<div class="mp-h">' + ICO.pin + '<b>' + esc(title) + '</b><span>' + vs.length + ' truck' + (vs.length > 1 ? 's' : '') + (sub ? ' · ' + esc(sub) : '') + '</span></div>' +
       '<div class="mp-list">' + byStatus(vs).map(v => '<button type="button" class="mp-v" data-v="' + esc(v.vno) + '" style="--c:' + CAT[v.cat].color + '">' + ICO.truck +
         '<b>' + esc(shortNo(v.vno)) + '</b><span>' + esc(CAT[v.cat].label) + '</span><small>' + esc((v.from || '?') + ' → ' + (v.to || '?')) +
-        (v.cur ? ' · now ' + esc(v.cur) : '') + '</small></button>').join('') + '</div><div class="mp-tip">Tap a truck for its details</div>';
+        (v.cur ? ' · now ' + esc(v.cur) : '') + '</small>' + (gpsOf(v) ? '<small class="mp-g">📡 ' + esc(gpsPlace(gpsOf(v)) + ' · ' + gpsText(gpsOf(v))) + '</small>' : '') + '</button>').join('') + '</div><div class="mp-tip">Tap a truck for its details</div>';
   }
   /** what could not go on the map (so nobody wonders where a truck went) and what was placed by itself */
   function mapNote(el, lost, places, vs, key) {
@@ -4566,7 +4668,7 @@
     const ps = [...new Set(places)].filter(p => !lost[p]).map(esc);
     const auto = [...new Set(vs.flatMap(v => [v.cur, v.from, v.to]).map(up))]
       .filter(n => n && geoMem[n] && geoMem[n].ll && !PLACES[n] && !nearSpell(n)).map(esc);
-    el.innerHTML = (key ? mapKey(key) : '') + '<b>Map:</b> trucks stand at their current location from the Calling Sheet (town, not GPS). ' +
+    el.innerHTML = (key ? mapKey(key) : '') + '<b>Map:</b> <span data-gpsnote>' + gpsNote(vs) + '</span>' +
       (nl.length ? '<br><b>Not on the map</b> — place not known: ' + nl.join(', ') + '.' : '') +
       (ps.length ? '<br><b>Route place not found:</b> ' + ps.join(', ') + '.' : '') +
       (auto.length ? '<br><b>Found by itself on OpenStreetMap</b> (check they are right): ' + auto.join(', ') + '.' : '') +
@@ -4651,6 +4753,7 @@
     let m;
     try { m = await mapFor('routeMap'); } catch (e) { note.innerHTML = '<b>The map could not load.</b> Check the internet and open Map again.'; return; }
     if (S.view !== 'route' || S.rmode !== 'map' || seq !== S.rmapSeq) return;   // a newer drawing of it is on its way
+    loadGps();
     const L = window.L, g = routeGroups(), ends = {}, pts = [], missing = [], narrow = m.map.getContainer().clientWidth < 600;
     const rkey = r => r.from + '→' + r.to;
     // every From / To once (spellings merged): how many vehicles come to it, how many leave from it
@@ -4761,7 +4864,7 @@
       m.marks.addLayer(mk);
     });
     const seen = new Set();
-    const vs = (sel ? sel.vs : g.routes.filter(r => !focus || role(r)).flatMap(r => r.vs).concat(coming))
+    const vs = (sel ? sel.vs : g.routes.filter(r => !focus || role(r)).flatMap(r => r.vs).concat(coming, S.rq && !some ? g.found.filter(gpsOf) : []))   // a searched truck with no From / To: on the map by its GPS
       .filter(v => (!S.rcat || v.cat === S.rcat) && !seen.has(v.vno) && seen.add(v.vno));
     // a truck away from every road shown: its own road from where it is now to where it goes next
     const focusLL = focus && placeLL(focus.name);
@@ -4777,14 +4880,14 @@
     if (searching) {
       const nr = g.routes.length;
       $('#routeEta').innerHTML = '<span class="ms-q">🔍 “' + esc(S.rq) + '”</span> ' +
-        (one ? '<b>' + esc(one.vno) + '</b> · ' + esc(CAT[one.cat].label) + ' · ' + esc((one.from || '?') + ' → ' + (one.to || '?')) + (one.cur ? ' · now <b>' + esc(one.cur) + '</b>' : '')
+        (one ? '<b>' + esc(one.vno) + '</b> · ' + esc(CAT[one.cat].label) + ' · ' + esc((one.from || '?') + ' → ' + (one.to || '?')) + (one.cur ? ' · now <b>' + esc(one.cur) + '</b>' : '') + (gpsOf(one) ? ' · 📡 <b>' + esc(gpsPlace(gpsOf(one))) + '</b> · ' + esc(gpsText(gpsOf(one))) : '')
           : vs.length ? '<b>' + vs.length + ' trucks</b> on ' + nr + ' route' + s(nr) : '<b>nothing found on the routes</b>' + (S.rcat ? ' (with ' + esc(CAT[S.rcat].label) + ' only)' : '')) +
         (g.found.length ? ' · no From / To in the sheet: ' + g.found.map(v => '<button type="button" class="link" data-v="' + esc(v.vno) + '">' + esc(shortNo(v.vno)) + '</button>').join(' ') : '') +
         ' <button type="button" class="link ms-clear" data-rqclear>✕ Clear search</button>';
     }
     // all routes: zoom to where the trucks are (the far route ends stay a zoom-out away); a route / point: all of it;
     // a search: to the trucks it found — just one: right to it, its card open and a pulse on it
-    const fitKey = [S.f.caller, searching ? 'q:' + vs.map(v => v.vno).join() : '', S.rcat, sel ? rkey(sel) + (selRoad ? '+road' : '') : '', focus ? '@' + fk : ''].join('|');
+    const fitKey = [S.f.caller, searching ? 'q:' + vs.map(v => v.vno).join() + (S.gps.at ? '+gps' : '') : '', S.rcat, sel ? rkey(sel) + (selRoad ? '+road' : '') : '', focus ? '@' + fk : ''].join('|');
     if (one && m.vmk && m.vmk[one.vno]) { if (m.fit !== fitKey) { m.fit = fitKey; setTimeout(() => flyToTruck(m, one.vno), 250); } }
     else mapFit(m, searching && tp.length ? tp : !some && tp.length >= 3 ? tp : pts.concat(tp), fitKey, !some);
     // the Status box counts every truck shown whatever status is picked
@@ -4851,7 +4954,7 @@
     }
     const nr = new Set(vs.map(v => v.from + '→' + v.to)).size;
     m.rinfo.getContainer().innerHTML = '<i></i><b>LIVE</b><span>' + vs.length + (pick ? ' ' + esc(pick.label) : '') + ' truck' + (vs.length === 1 ? '' : 's') +
-      ' · ' + nr + ' route' + (nr === 1 ? '' : 's') + '</span>';
+      ' · ' + nr + ' route' + (nr === 1 ? '' : 's') + (S.gps.at ? ' · 📡 ' + vs.filter(gpsOf).length + ' GPS' : '') + '</span>';
   }
 
   /** trucks by status in a small box on the map (Loading 13 · Unloading 4 · Repair 2 …) — the whole fleet ("All trucks")
@@ -4914,6 +5017,7 @@
     let m;
     try { m = await mapFor('hubMap'); } catch (e) { note.innerHTML = '<b>The map could not load.</b> Check the internet and open Map again.'; return; }
     if (S.view !== 'hub' || S.hview !== 'map' || seq !== S.hmapSeq) return;   // a newer drawing of it is on its way
+    loadGps();
     const L = window.L, col = HUB_COL[S.hmode], load = S.hmode === 'load', hub = placeLL(S.hub), pts = [], missing = [];
     if (!hub) missing.push(S.hub);
     else {
@@ -5900,6 +6004,8 @@
     // detail sheet
     $('#sheetOverlay').addEventListener('click', e => {
       if (e.target.id === 'sheetOverlay' || e.target.closest('[data-close]')) { closeDetail(); return; }
+      const gm = e.target.closest('[data-gpsmap]');   // a vehicle's details → the Route map with only it
+      if (gm) { const no = gm.dataset.gpsmap; closeDetail(); setTimeout(() => { setView('route'); $('#rq').value = no; S.rq = ''; routeSearch(no); routeMapInView(); }, 250); return; }
       const s = e.target.closest('[data-seen-id]');
       if (s) { markSeen([s.dataset.seenId]); renderDetail(); }
     });
@@ -5973,6 +6079,8 @@
     window.addEventListener('online', refreshIfStale);
     window.addEventListener('online', flushOutbox);
     setInterval(refreshPrograms, 10000);
+    setInterval(() => { if (gpsWanted()) loadGps(); }, 15000);   // live GPS: asked once a minute, only while a map / a vehicle's details are open
+    document.addEventListener('visibilitychange', () => { if (gpsWanted()) loadGps(); });
     setInterval(() => { if (!document.hidden) loadCalls(); }, CALLS_MS);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - (S.callsAt || 0) > CALLS_MS) loadCalls(); });
     window.addEventListener('resize', setStickyTop);
