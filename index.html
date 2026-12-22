@@ -69,6 +69,7 @@
   <main>
     <!-- ============ BOARD ============ -->
     <section id="view-board" class="view">
+      <div class="seg bseg" id="boardSeg" role="tablist" aria-label="Board" hidden></div>
       <div class="callers" id="callerChips" aria-label="Caller"></div>
 
       <div class="toolbar">
@@ -123,6 +124,9 @@
 
       <div class="kpis" id="kpis"></div>
       <div class="result-line" id="resultLine"></div>
+      <div id="gpsMapWrap" class="map-wrap" hidden>
+        <div id="gpsMap" class="mp-map gps-map"><div class="mp-loading">Loading the map…</div></div>
+      </div>
       <div id="boardList" class="board-list"></div>
     </section>
 

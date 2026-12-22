@@ -2151,3 +2151,32 @@ body.map-full .view { animation: none; transform: none; }   /* a transformed par
 .gps-w { font-size: 13px; font-weight: 600; color: #b45309; }
 .gps-b { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 [data-gps]:empty { display: none; }
+/* Board → "Live GPS": its two tabs, the map and the cards */
+.bseg { margin-bottom: 10px; }
+.bseg[hidden] { display: none; }
+.bseg button { font-size: 15px; padding: 8px 16px; }
+.gdot { width: 9px; height: 9px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, .2); flex: none; }
+#view-board.is-gps .tb-right, #view-board.is-gps .filters { display: none; }
+#view-board.is-gps .search { flex-basis: 100%; }
+#view-board.is-gps .kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mp-map.gps-map:not(.mp-full) { height: clamp(300px, 46vh, 460px); }
+@media (max-width: 760px) { .mp-map.gps-map:not(.mp-full) { height: clamp(230px, 34vh, 320px); min-height: 0; } }
+.gcards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 10px; align-items: stretch; }
+.gcard { display: flex; flex-direction: column; gap: 5px; min-width: 0; background: var(--card); border: 1px solid var(--line); border-top: 4px solid #2563eb; border-radius: 12px; padding: 10px 13px 12px; box-shadow: var(--shadow); }
+.gcard[data-v] { cursor: pointer; }
+.gcard[data-v]:hover { border-color: #c5c9db; border-top-color: #2563eb; }
+.gcard.g-move, .gcard.g-move[data-v]:hover { border-top-color: #16a34a; }
+.gcard.g-old, .gcard.g-old[data-v]:hover { border-top-color: #d97706; }
+.gc-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.gc-sp { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--c); white-space: nowrap; }
+.gc-sp i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+.gc-at { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 7px; }
+.gc-at .ico { width: 17px; height: 17px; align-self: center; color: var(--orange); flex: none; }
+.gc-at b { font: 700 21px/1.2 var(--cond); letter-spacing: .3px; }
+.gc-at small { font-size: 12.5px; color: var(--muted); }
+.gc-l { font-size: 13.5px; color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
+.gc-l > span:first-child:not(.drv):not(.nodrv) { color: var(--muted); font-size: 12px; margin-right: 6px; }
+.gc-d { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.gc-d .tag-caller { margin-left: auto; font-size: 12.5px; color: var(--muted); }
+.gcard .gps-b { margin-top: auto; padding-top: 6px; }
+b.gps-w { font-size: inherit; }

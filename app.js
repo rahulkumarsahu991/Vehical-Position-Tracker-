@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v118';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v119';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -93,6 +93,7 @@
     rq: '', rcat: '', // route view: search, one status only
     hmode: 'load', hub: '', hubAll: {}, // hub analyzer: loading / unloading point, which hub, sides showing every place
     rmode: store.get('vpt_rmode', 'road'), hview: store.get('vpt_hview', 'flow'), // route: road / map · hub: flow / map
+    btab: 'all', gfil: '',   // Board: every vehicle / only those with live GPS, and there: moving · standing · old · far ('' = all)
     hstat: '', hstatShut: !!store.get('vpt_hstat_shut', /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)), hscope: store.get('vpt_hscope', 'all'),   // hub map's status box: status picked · folded (a phone starts with it folded, as the Route map) · all trucks / this hub
     rpick: '', rplace: '', // on the map: the route chosen, or the loading / unloading point whose routes light up ('' = all)
     drafts: {}, editing: {}, two: {},   // two: a vehicle whose program box shows a 2nd program row
@@ -802,8 +803,8 @@
       '</article>';
   }
 
-  function callerChipsHtml() {
-    const all = S.vehicles.filter(v => v.cat !== 'sold');
+  function callerChipsHtml(only) {   // only: count just these vehicles (the Board's Live GPS tab)
+    const all = only || S.vehicles.filter(v => v.cat !== 'sold');
     const count = {};
     all.forEach(v => { count[v.callerName] = (count[v.callerName] || 0) + 1; });
     const names = S.callers.slice();
@@ -871,6 +872,10 @@
   }
 
   function renderBoard() {
+    const gps = boardTabs();
+    $('#view-board').classList.toggle('is-gps', gps);
+    $('#gpsMapWrap').hidden = !gps || !S.gps.at;
+    if (gps) { renderGpsBoard(); return; }
     // nothing changed since the last drawing → keep it (switching tabs stays instant on slow phones)
     const f = S.f;
     const key = [S.ver, f.caller, f.q, [...f.cats].join(), f.loc, f.item, f.prog, [...f.flags].join(), S.group,
@@ -1937,9 +1942,10 @@
   function logoutLocal() {
     S.auth.token = ''; S.auth.admin = false;
     store.set(K_AUTH.token, ''); store.set(K_AUTH.admin, false);
+    Object.assign(S.gps, { by: {}, at: 0, asked: 0, err: '' });   // the live places are for logged-in people only
   }
   function setLoggedIn(res) {
-    S.auth.token = res.token; S.auth.admin = !!res.admin;
+    S.auth.token = res.token; S.auth.admin = !!res.admin; S.gps.asked = 0;
     store.set(K_AUTH.token, res.token); store.set(K_AUTH.admin, !!res.admin);
     S.user = res.user; store.set(K.user, res.user);
     if (S.callers.includes(res.user)) { S.f.caller = res.user; store.set(K.caller, res.user); }
@@ -1961,7 +1967,9 @@
         S.drawPass = !!ping.routePass; store.set('vpt_draw_pass', S.drawPass);
         if (S.view === 'draw') renderDrawList();
       }
-      S.gps.on = !!(ping.gps && ping.gps.on); store.set('vpt_gps_on', S.gps.on);   // Code.gs "fleet-19" with the FleetEdge key in
+      S.gps.on = !!(ping.gps && ping.gps.on); store.set('vpt_gps_on', S.gps.on);   // Code.gs "fleet-21" and the office computer brings the places
+      S.gps.n = (ping.gps && ping.gps.withPlace) || 0;
+      if (S.view === 'board') renderBoard();   // its "Live GPS" tab
       if (S.gps.on && gpsWanted()) loadGps();
       S.batchOk = !!ping.batch; store.set('vpt_batch_ok', S.batchOk);   // Code.gs "batch-1": many vehicles' programs in one call
       loadDrawn(true);
@@ -4084,7 +4092,7 @@
   /* ---- live GPS (v118 + Code.gs fleet-19): where each vehicle really is, from Tata FleetEdge through the Apps Script —
    *  only for somebody logged in, only while a map or a vehicle's details are open, once a minute. A vehicle FleetEdge
    *  does not know, or not heard of for a day, stays at its Calling Sheet town as before. */
-  S.gps = { on: !!store.get('vpt_gps_on', false), at: 0, asked: 0, busy: false, err: '', by: {} };
+  S.gps = { on: !!store.get('vpt_gps_on', false), n: 0, at: 0, asked: 0, busy: false, err: '', by: {} };
   const GPS_MS = 60000, GPS_DAY = 86400, GPS_NOW = 1800;   // seen in the last half hour = live, in the last day = still used
   const gpsAge = g => Date.now() / 1000 - g.t;
   const gpsOf = v => { const g = v && S.gps.by[v.vno]; return g && (!g.t || gpsAge(g) < GPS_DAY) ? g : null; };
@@ -4110,18 +4118,97 @@
     return (g.sp >= 3 ? g.sp + ' km/h' : 'standing' + (g.on === 1 ? ', engine on' : g.on === 0 ? ', engine off' : '')) + ' · ' + gpsAgo(g);
   }
   const gpsMoving = g => g && gpsFresh(g) && g.sp >= 3;
+  /** km from the town the sheet says to the GPS place (0 = the sheet has no place the map knows): the call is old, or the
+   *  place told was not right */
+  function gpsOff(v, g) {
+    const t = v.cur && placeOn(v.cur, placeLL(v.from, true), placeLL(v.to, true), true);
+    return t ? Math.round(kmApart(t, g.ll)) : 0;
+  }
   /** the line in a vehicle's details */
   function gpsHtml(vno) {
     const G = S.gps, v = S.byVno[vno], g = v && gpsOf(v);
     if (!G.on || !v) return '';
     if (!g) return '<div class="gps-line off">📡 ' + (G.at ? 'No live GPS for this vehicle from FleetEdge' : G.err ? 'Live GPS did not come: ' + esc(G.err) : 'Reading live GPS…') + '</div>';
-    // the sheet's town far from the GPS: the call is old, or the place told was not right
-    const t = v.cur && placeOn(v.cur, placeLL(v.from, true), placeLL(v.to, true), true), off = t ? Math.round(kmApart(t, g.ll)) : 0;
+    const off = gpsOff(v, g);
     return '<div class="gps-line' + (gpsFresh(g) ? '' : ' old') + '"><div class="gps-t"><i></i><b>Live GPS</b> <span>' + esc(gpsText(g)) + '</span></div>' +
       '<div class="gps-p">' + esc(gpsPlace(g) || g.ll.join(', ')) + (g.fuel != null ? '<small> · fuel ' + g.fuel + '%</small>' : '') + '</div>' +
       (off > 40 ? '<div class="gps-w">⚠ Calling Sheet says ' + esc(v.cur) + ' — ' + off + ' km from here</div>' : '') +
       '<div class="gps-b"><button type="button" class="btn sm navy" data-gpsmap="' + esc(vno) + '">Show on the map</button>' +
       '<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + g.ll.join(',') + '">Google Maps</a></div></div>';
+  }
+  /* ---- Board → "Live GPS": only the vehicles FleetEdge sends, on a map of their own and as cards — where each one is,
+   *  how fast, and how far that is from the place the Calling Sheet says ---- */
+  /** "All vehicles" / "Live GPS" over the Board (only once the live GPS is on). Returns: is it the Live GPS one? */
+  function boardTabs() {
+    const G = S.gps, el = $('#boardSeg'), gps = G.on && S.btab === 'gps', n = G.at ? Object.keys(G.by).length : G.n;
+    const h = !G.on ? '' : '<button type="button" role="tab" data-btab="all" aria-selected="' + !gps + '"' + (gps ? '' : ' class="on"') + '>All vehicles <span class="n">' + S.vehicles.filter(v => v.cat !== 'sold').length + '</span></button>' +
+      '<button type="button" role="tab" data-btab="gps" aria-selected="' + gps + '"' + (gps ? ' class="on"' : '') + '><i class="gdot"></i>Live GPS' + (n ? ' <span class="n">' + n + '</span>' : '') + '</button>';
+    el.hidden = !G.on;
+    if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
+    return gps;
+  }
+  /** a vehicle FleetEdge sends that is not in the Calling Sheet: just its number */
+  const gpsStray = no => ({ vno: no, cat: 'other', stray: true, search: norm(no), callerName: '', from: '', to: '', cur: '', where: '', item: '', driver: '', phoneDigits: '', remarks: '' });
+  const GSTATE = [['move', 'Moving', '#16a34a'], ['stand', 'Standing', '#2563eb'], ['old', 'No signal for 30 min', '#d97706']];
+  const gpsState = g => (!gpsFresh(g) ? 'old' : gpsMoving(g) ? 'move' : 'stand');
+  function gpsCard(x) {
+    const v = x.v, g = x.g, st = GSTATE.find(s => s[0] === x.st);
+    return '<article class="gcard g-' + x.st + '"' + (v.stray ? '' : ' tabindex="0" data-v="' + esc(v.vno) + '"') + '>' +
+      '<div class="gc-top">' + plate(v.vno) + (v.stray ? '<span class="badge stale">Not in the Calling Sheet</span>' : catBadge(v)) +
+        '<span class="gc-sp" style="--c:' + st[2] + '"><i></i>' + esc(x.st === 'move' ? g.sp + ' km/h' : x.st === 'stand' ? 'Standing' + (g.on === 1 ? ', engine on' : '') : 'Old signal') + '</span></div>' +
+      '<div class="gc-at">' + ICO.pin + '<b>' + esc(gpsPlace(g) || g.ll.join(', ')) + '</b><small>' + esc(gpsAgo(g)) + (g.fuel != null ? ' · fuel ' + g.fuel + '%' : '') + '</small></div>' +
+      (v.stray ? '' : '<div class="gc-l"><span>Calling Sheet</span><b>' + esc(v.cur || 'no location') + '</b>' + (v.callTime ? ' · ' + esc(shortTime(v.callTime)) : '') + '</div>' +
+        (x.off > 40 ? '<div class="gps-w">⚠ ' + x.off + ' km from the place in the sheet</div>' : '') +
+        (v.from || v.to ? '<div class="gc-l"><span>Route</span>' + esc((v.from || '?') + ' → ' + (v.to || '?')) + (v.item ? ' · ' + esc(v.item) : '') + '</div>' : '') +
+        '<div class="gc-l gc-d">' + driverHtml(v) + '<span class="tag-caller">' + esc(v.callerName) + '</span></div>') +
+      '<div class="gps-b">' + (gpsOf(v) ? '<button type="button" class="btn sm navy" data-gfly="' + esc(v.vno) + '">Show on the map</button>' : '') +
+      '<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + g.ll.join(',') + '">Google Maps</a></div></article>';
+  }
+  function renderGpsBoard() {
+    const G = S.gps, f = S.f, list = $('#boardList'), tiles = $('#kpis'), line = $('#resultLine');
+    loadGps();
+    // the minute is in it: "2 min ago" goes on counting
+    const key = ['gps', S.ver, f.caller, f.q, S.gfil, G.at, G.err, !!S.auth.token, S.vehicles.length, Math.floor(Date.now() / 60000)].join('|');
+    if (G.at) { const h = callerChipsHtml(Object.keys(G.by).map(no => S.byVno[no] || gpsStray(no))), el = $('#callerChips'); if (el.innerHTML !== h) el.innerHTML = h; }
+    if (key === S.boardKey) return;
+    S.boardKey = key;
+    if (!G.at) {
+      tiles.innerHTML = line.innerHTML = '';
+      list.innerHTML = !S.auth.token ? '<div class="empty"><b>Log in to see the live GPS</b><button type="button" class="btn navy" data-glogin>Log in</button></div>'
+        : G.err ? '<div class="empty"><b>Live GPS did not come</b>' + esc(G.err) + '<br>It is asked again by itself.</div>'
+        : '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
+      return;
+    }
+    const q = norm(f.q), all = Object.keys(G.by).map(no => { const v = S.byVno[no] || gpsStray(no), g = G.by[no]; return { v: v, g: g, st: gpsState(g), off: gpsOff(v, g) }; })
+      .filter(x => (!f.caller || x.v.callerName === f.caller) && (!q || rqHit(x.v, q) || norm(gpsPlace(x.g)).includes(q)));
+    const is = { move: x => x.st === 'move', stand: x => x.st === 'stand', old: x => x.st === 'old', far: x => x.off > 40 };
+    const tile = (k, t, c) => { const n = k ? all.filter(is[k]).length : all.length; return '<button type="button" class="kpi' + (k ? '' : ' total') + (S.gfil === k ? ' on' : '') + (n ? '' : ' zero') + '" data-gfil="' + k + '" style="--c:' + c + '"><span class="k-lbl">' + t + '</span><span class="k-n">' + n + '</span></button>'; };
+    tiles.innerHTML = tile('', 'Live GPS', 'var(--orange)') + GSTATE.map(s => tile(s[0], s[1], s[2])).join('') + tile('far', 'Not where the sheet says', '#dc2626');
+    const xs = all.filter(x => !S.gfil || is[S.gfil](x)).sort((a, b) => a.v.vno.localeCompare(b.v.vno));
+    line.innerHTML = '<span>📡 <b>' + xs.length + '</b> vehicle' + (xs.length === 1 ? '' : 's') + (f.caller ? ' · caller <b>' + esc(f.caller) + '</b>' : '') + (f.q ? ' · “' + esc(f.q) + '”' : '') +
+      ' · read <b>' + clock(new Date(G.at)) + '</b>' + (G.err ? ' · <b class="gps-w">not renewed: ' + esc(G.err) + '</b>' : '') + '</span>' +
+      (f.caller || f.q || S.gfil ? ' <button type="button" class="btn link sm" data-gclear>Show all</button>' : '');
+    list.innerHTML = !xs.length ? '<div class="empty"><b>No vehicle with live GPS here</b>' + (f.caller ? 'None of ' + esc(f.caller) + '’s vehicles. ' : '') + 'Tap “Show all”.</div>'
+      : GSTATE.map(s => { const g = xs.filter(x => x.st === s[0]), id = 'gps:' + s[0]; return !g.length ? '' : '<section class="group' + (S.closed.has(id) ? ' closed' : '') + '">' +
+        '<button type="button" class="g-head" data-group="' + id + '" style="--c:' + s[2] + '"><span class="sw"></span><h3>' + s[1] + '</h3><span class="n">' + g.length + '</span>' + ICO.chev + '</button>' +
+        '<div class="g-body gcards">' + g.map(gpsCard).join('') + '</div></section>'; }).join('');
+    gpsBoardMap(xs.map(x => x.v).filter(gpsOf));   // not heard of for a day: only its card
+  }
+  /** the map over the cards: the same vehicles = only their places move (not under an open window), others = drawn anew */
+  async function gpsBoardMap(vs) {
+    const seq = S.gmapSeq = (S.gmapSeq || 0) + 1, sig = vs.map(v => v.vno).join();
+    $('#gpsMapWrap').hidden = !vs.length;
+    if (!vs.length) return;
+    let m = MAPS.gpsMap;
+    if (m && m.sig === sig && m.map.getContainer().clientWidth && m.wide === m.map.getContainer().clientWidth) { m.vs = vs; gpsMarks('gpsMap'); return; }
+    try { m = await mapFor('gpsMap'); } catch (e) { $('#gpsMap').innerHTML = '<div class="mp-loading">The map could not load — the list below is complete.</div>'; return; }
+    if (S.view !== 'board' || S.btab !== 'gps' || seq !== S.gmapSeq) { m.sig = ''; return; }   // a newer drawing of it is on its way
+    m.sig = sig; m.wide = m.map.getContainer().clientWidth;
+    truckMarks(m, vs);
+    const pts = [];
+    m.trucks.eachLayer(l => pts.push([l.getLatLng().lat, l.getLatLng().lng]));
+    mapFit(m, pts, sig, false);
+    declutterSoon(m);
   }
   /** the line under a map: how many trucks stand at their GPS place, and since when */
   function gpsNote(vs) {
@@ -4132,7 +4219,7 @@
     return '📡 <b>Live GPS</b> from FleetEdge for ' + n + ' of ' + (n + k) + ' trucks, read ' + clock(new Date(G.at)) + (G.err ? ' <b>(not renewed: ' + esc(G.err) + ')</b>' : '') +
       (k ? '; the other ' + k + ' stand at their Calling Sheet town' : '') + '. “KESHKAL · 14 km” = 14 km from Keshkal. ';
   }
-  const gpsWanted = () => !document.hidden && ((S.view === 'route' && S.rmode === 'map') || (S.view === 'hub' && S.hview === 'map') || !!S.detail);
+  const gpsWanted = () => !document.hidden && ((S.view === 'board' && S.btab === 'gps') || (S.view === 'route' && S.rmode === 'map') || (S.view === 'hub' && S.hview === 'map') || !!S.detail);
   async function loadGps() {
     const G = S.gps;
     if (LOCAL || !G.on || !S.auth.token || G.busy || Date.now() - G.asked < (G.err ? 1.5 * GPS_MS : GPS_MS)) return;
@@ -4153,6 +4240,7 @@
    *  is flown to where it really is) */
   function gpsShow(all) {
     $$('[data-gps]').forEach(el => { el.innerHTML = gpsHtml(el.dataset.gps); });
+    if (S.view === 'board') { renderBoard(); return; }
     if (all && S.view === 'route' && S.rmode === 'map') { renderRouteMap(); return; }
     if (all && S.view === 'hub' && S.hview === 'map' && S.hub) { renderHubMap(hubData(S.hmode, S.hub)); return; }
     ['routeMap', 'hubMap'].forEach(id => { if (MAPS[id]) gpsMarks(id); });
@@ -5934,8 +6022,23 @@
     });
 
     // board list: open a vehicle, collapse groups, sort table
+    // Board: All vehicles ⇄ Live GPS
+    $('#boardSeg').addEventListener('click', e => { const b = e.target.closest('[data-btab]'); if (b && b.dataset.btab !== S.btab) { S.btab = b.dataset.btab; S.gfil = ''; renderAll(); } });
+    $('#kpis').addEventListener('click', e => { const b = e.target.closest('[data-gfil]'); if (b) { S.gfil = S.gfil === b.dataset.gfil ? '' : b.dataset.gfil; renderBoard(); } });
+    $('#resultLine').addEventListener('click', e => { if (e.target.closest('[data-gclear]')) { S.gfil = ''; S.f.q = ''; $('#q').value = ''; S.f.caller = ''; store.set(K.caller, ''); renderAll(); } });
     $('#boardList').addEventListener('click', e => {
       if (e.target.closest('a')) return;
+      if (e.target.closest('[data-glogin]')) { openLogin(); return; }
+      const fly = e.target.closest('[data-gfly]');
+      if (fly) {   // a card's "Show on the map": up to the map, and the map to it
+        const el = $('#gpsMap'), head = $('.top').offsetHeight || 96;
+        window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - head - 8, behavior: 'smooth' });
+        const m = MAPS.gpsMap, no = fly.dataset.gfly;
+        if (!m || !m.vmk) return;
+        flyToTruck(m, no);
+        setTimeout(() => { if (S.btab === 'gps' && !S.detail && m.map.getZoom() < CARD_Z) flyToTruck(m, no); }, 1300);   // the map was still settling: once more
+        return;
+      }
       const g = e.target.closest('[data-group]');
       if (g) {
         const id = g.dataset.group;
@@ -5949,7 +6052,7 @@
       const r = e.target.closest('[data-v]'); if (r) openDetail(r.dataset.v);
     });
     $('#boardList').addEventListener('keydown', e => {
-      if (e.key === 'Enter' && e.target.matches('.vrow')) openDetail(e.target.dataset.v);
+      if (e.key === 'Enter' && e.target.matches('.vrow, .gcard[data-v]')) openDetail(e.target.dataset.v);
     });
 
     // programs view
@@ -6079,7 +6182,7 @@
     window.addEventListener('online', refreshIfStale);
     window.addEventListener('online', flushOutbox);
     setInterval(refreshPrograms, 10000);
-    setInterval(() => { if (gpsWanted()) loadGps(); }, 15000);   // live GPS: asked once a minute, only while a map / a vehicle's details are open
+    setInterval(() => { if (!gpsWanted()) return; loadGps(); if (S.view === 'board') renderBoard(); }, 15000);   // live GPS: asked once a minute, only while a map / a vehicle's details are open
     document.addEventListener('visibilitychange', () => { if (gpsWanted()) loadGps(); });
     setInterval(() => { if (!document.hidden) loadCalls(); }, CALLS_MS);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - (S.callsAt || 0) > CALLS_MS) loadCalls(); });
