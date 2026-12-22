@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v119';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v120';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -770,6 +770,10 @@
   /** WhatsApp chat with the driver, message already typed (program included when there is one).
    *  Phones open the WhatsApp app; computers open WhatsApp Web straight in that chat. */
   const IS_PHONE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  /** a small phone (4 GB or less / 4 cores or less — Android says so — or one whose Play Back was seen to be slow): the map is
+   *  drawn with fewer pixels, and moving decoration stands still. Nothing is left out. */
+  let LITE = IS_PHONE && ((navigator.deviceMemory && (navigator.deviceMemory <= 4 || navigator.hardwareConcurrency <= 4)) || !!store.get('vpt_lite', false));
+  document.documentElement.classList.toggle('lite', LITE);
   function waLink(v, prog) {
     const p = prog || S.active[v.vno], ps = twoParts(p && p.program);   // two programs: each on its own line
     const text = '*' + COMPANY.toUpperCase() + '*' + (v.driver ? '\nDriver: ' + v.driver : '') + '\nVehicle: *' + v.vno + '*' +
@@ -1969,6 +1973,7 @@
       }
       S.gps.on = !!(ping.gps && ping.gps.on); store.set('vpt_gps_on', S.gps.on);   // Code.gs "fleet-21" and the office computer brings the places
       S.gps.n = (ping.gps && ping.gps.withPlace) || 0;
+      S.gps.track = !!(ping.gps && ping.gps.track); store.set('vpt_gps_track', S.gps.track);   // Code.gs "fleet-22" keeps the ways
       if (S.view === 'board') renderBoard();   // its "Live GPS" tab
       if (S.gps.on && gpsWanted()) loadGps();
       S.batchOk = !!ping.batch; store.set('vpt_batch_ok', S.batchOk);   // Code.gs "batch-1": many vehicles' programs in one call
@@ -4092,7 +4097,7 @@
   /* ---- live GPS (v118 + Code.gs fleet-19): where each vehicle really is, from Tata FleetEdge through the Apps Script —
    *  only for somebody logged in, only while a map or a vehicle's details are open, once a minute. A vehicle FleetEdge
    *  does not know, or not heard of for a day, stays at its Calling Sheet town as before. */
-  S.gps = { on: !!store.get('vpt_gps_on', false), n: 0, at: 0, asked: 0, busy: false, err: '', by: {} };
+  S.gps = { on: !!store.get('vpt_gps_on', false), track: !!store.get('vpt_gps_track', false), n: 0, at: 0, asked: 0, busy: false, err: '', by: {} };
   const GPS_MS = 60000, GPS_DAY = 86400, GPS_NOW = 1800;   // seen in the last half hour = live, in the last day = still used
   const gpsAge = g => Date.now() / 1000 - g.t;
   const gpsOf = v => { const g = v && S.gps.by[v.vno]; return g && (!g.t || gpsAge(g) < GPS_DAY) ? g : null; };
@@ -4133,7 +4138,7 @@
     return '<div class="gps-line' + (gpsFresh(g) ? '' : ' old') + '"><div class="gps-t"><i></i><b>Live GPS</b> <span>' + esc(gpsText(g)) + '</span></div>' +
       '<div class="gps-p">' + esc(gpsPlace(g) || g.ll.join(', ')) + (g.fuel != null ? '<small> · fuel ' + g.fuel + '%</small>' : '') + '</div>' +
       (off > 40 ? '<div class="gps-w">⚠ Calling Sheet says ' + esc(v.cur) + ' — ' + off + ' km from here</div>' : '') +
-      '<div class="gps-b"><button type="button" class="btn sm navy" data-gpsmap="' + esc(vno) + '">Show on the map</button>' +
+      '<div class="gps-b"><button type="button" class="btn sm navy" data-gpsmap="' + esc(vno) + '">Show on the map</button><button type="button" class="btn sm" data-gpsplay="' + esc(vno) + '">Play Back</button>' +
       '<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + g.ll.join(',') + '">Google Maps</a></div></div>';
   }
   /* ---- Board → "Live GPS": only the vehicles FleetEdge sends, on a map of their own and as cards — where each one is,
@@ -4162,6 +4167,7 @@
         (v.from || v.to ? '<div class="gc-l"><span>Route</span>' + esc((v.from || '?') + ' → ' + (v.to || '?')) + (v.item ? ' · ' + esc(v.item) : '') + '</div>' : '') +
         '<div class="gc-l gc-d">' + driverHtml(v) + '<span class="tag-caller">' + esc(v.callerName) + '</span></div>') +
       '<div class="gps-b">' + (gpsOf(v) ? '<button type="button" class="btn sm navy" data-gfly="' + esc(v.vno) + '">Show on the map</button>' : '') +
+      '<button type="button" class="btn sm" data-gfplay="' + esc(v.vno) + '">Play Back</button>' +
       '<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + g.ll.join(',') + '">Google Maps</a></div></article>';
   }
   function renderGpsBoard() {
@@ -4227,7 +4233,8 @@
     const first = !G.at;
     try {
       const r = await api('fleetLive', { token: S.auth.token }), by = {};
-      (r.v || []).forEach(x => { by[x[0]] = { ll: [x[1], x[2]], sp: x[3] || 0, on: x[4], t: x[5] || 0, fuel: x[6] }; });
+      (r.v || []).forEach(x => { by[x[0]] = { ll: [x[1], x[2]], sp: x[3] || 0, on: x[4], t: x[5] || 0, fuel: x[6],
+        since: x[8] || 0, odo: x[9], tank: x[10], def: x[11], bat: x[12], hrs: x[13], vin: x[14] || '' }; });   // from Code.gs "fleet-22"
       G.by = by; G.at = r.at || Date.now(); G.err = r.err || '';
     } catch (e) {
       G.err = String((e && e.message) || e);
@@ -4240,6 +4247,7 @@
    *  is flown to where it really is) */
   function gpsShow(all) {
     $$('[data-gps]').forEach(el => { el.innerHTML = gpsHtml(el.dataset.gps); });
+    Object.values(MAPS).forEach(m => { if (m.gp) gpRefresh(m); });   // the vehicle's panel on a map
     if (S.view === 'board') { renderBoard(); return; }
     if (all && S.view === 'route' && S.rmode === 'map') { renderRouteMap(); return; }
     if (all && S.view === 'hub' && S.hview === 'map' && S.hub) { renderHubMap(hubData(S.hmode, S.hub)); return; }
@@ -4494,8 +4502,8 @@
     }).catch(() => fetch(OFM + 'styles/liberty').then(r => r.json()).then(fix).catch(() => 'liberty')));
   }
   // style: a style made above (an object), or the name of one of OpenFreeMap's own
-  const cleanMap = (L, style) => L.maplibreGL({ style: typeof style === 'object' ? style : 'https://tiles.openfreemap.org/styles/' + (style || 'liberty'), pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-    padding: IS_PHONE ? 0.08 : 0.15, fadeDuration: IS_PHONE ? 0 : 300,
+  const cleanMap = (L, style) => L.maplibreGL({ style: typeof style === 'object' ? style : 'https://tiles.openfreemap.org/styles/' + (style || 'liberty'), pixelRatio: LITE ? 1 : Math.min(window.devicePixelRatio || 1, 2),
+    padding: LITE ? 0.02 : IS_PHONE ? 0.08 : 0.15, fadeDuration: IS_PHONE ? 0 : 300,
     attribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> ' + OSM_DATA });
   const plainMap = L => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' });
@@ -4576,10 +4584,11 @@
         iconCreateFunction: cl => L.divIcon({ className: 'mk', iconSize: null, html: '<div class="mk-in">' + pillHtml(cl.getAllChildMarkers().flatMap(x => x.options.vs || [])) + '</div>' })
       });
       m = MAPS[id] = { map: map, lines: L.layerGroup().addTo(map), marks: L.layerGroup().addTo(map), trucks: trucks.addTo(map), fit: '', office: officeMark(L, map) };
+      if (!plain) findBox(id, el);
       if (!plain) L.control.layers(null, { 'Trucks now': m.trucks, 'Route lines': m.lines }, { position: 'topright' }).addTo(map);
       el.addEventListener('click', e => {
         const v = e.target.closest('[data-v]'), p = e.target.closest('[data-rplace]');
-        if (v) openDetail(v.dataset.v);
+        if (v) { const no = v.dataset.v; if (gpsOf(gpsV(no))) { map.closePopup(); openGps(MAPS[id], no); } else openDetail(no); }   // with live GPS: its panel on the map
         if (p) { map.closePopup(); S.rpick = ''; S.rplace = p.dataset.rplace; renderRouteMap(); }   // light up every route to / from this point
       });
     }
@@ -4724,7 +4733,10 @@
       list.forEach(x => { c[x.cat] = (c[x.cat] || 0) + 1; });
       mk.bindTooltip(esc(g.name) + ' · ' + Object.keys(c).map(x => c[x] + ' ' + esc(CAT[x].label)).join(' · ') + (g1 ? ' · 📡 ' + esc(gpsText(g1)) : ''), { direction: 'top', offset: [0, -16] });
       mk.bindPopup(() => mapPopup(g.name, g.vs, 'Here now'), { maxWidth: 290, className: 'mp-pop' });
-      mk.on('click', e => { if (e.originalEvent && e.originalEvent.target.closest('.mk-v')) mk.closePopup(); });   // a truck in the card: its details only
+      mk.on('click', e => {
+        if (e.originalEvent && e.originalEvent.target.closest('.mk-v')) mk.closePopup();   // a truck in the card: its details only
+        else if (n === 1 && gpsOf(v)) { mk.closePopup(); openGps(m, v.vno); }              // one truck with live GPS: straight to its panel
+      });
       list.forEach(x => { m.vmk[x.vno] = mk; });
       m.trucks.addLayer(mk);
     });
@@ -4738,8 +4750,12 @@
       const el = mk.getElement && mk.getElement(), b = el && [...el.querySelectorAll('.mk-v')].find(x => x.dataset.v === vno);
       if (b) { b.classList.remove('mk-hit'); void b.offsetWidth; b.classList.add('mk-hit'); }
     };
-    const show = () => m.trucks.zoomToShowLayer(mk, () => setTimeout(hit, 200));
-    if (m.map.getZoom() < CARD_Z) { m.map.once('zoomend', () => setTimeout(show, 60)); m.map.setView(mk.getLatLng(), CARD_Z + 0.5); } else show();
+    const show = () => m.trucks.zoomToShowLayer(mk, () => {
+      const p = gpPads(m), c = m.map.latLngToContainerPoint(mk.getLatLng()), z = m.map.getSize();   // not under the open panel
+      if (c.x > z.x - p.r - 60 || c.y > z.y - p.b - 20 || c.x < 60 || c.y < 90) centerOn(m, mk.getLatLng(), m.map.getZoom());
+      setTimeout(hit, 200);
+    });
+    if (m.map.getZoom() < CARD_Z) { m.map.once('zoomend', () => setTimeout(show, 60)); centerOn(m, mk.getLatLng(), CARD_Z + 0.5); } else show();
   }
   /** what the truck colours mean: one dot per status on the map */
   const truckKey = vs => CATS.filter(c => vs.some(v => v.cat === c.key)).map(c => [c.color, c.label, 'dot'])
@@ -4825,6 +4841,7 @@
   }
   /** zoom to where most of it is: a few far places (Bangalore, Gujarat) stay a zoom-out away */
   function mapFit(m, pts, key, trim) {
+    if (m.gp) return;   // a vehicle's panel / Play Back is open: the map stays where it is
     key += '|' + (m.map.getContainer().clientWidth < 600);   // phone ⇄ computer size: fit again
     if (m.fit === key || !pts.length) return;
     m.fit = key;
@@ -4836,6 +4853,474 @@
   /** Route tab on the map, like Google Maps: every route along its real road. Pick a route to see it alone with its
    *  time and km — or pick a loading / unloading point (or tap its pin) to light up every route coming to it (blue,
    *  with time and km) and going out from it (green). A / B pins, the trucks on the road where they are now. */
+  /* =====================================================================
+   *  One vehicle on a map (v120), like in FleetEdge: 🔍 a search box in the map, and a panel over the map when a vehicle
+   *  with live GPS is tapped — what Tata sends about it, a destination with km and time, Nearby, Track Route (today's way,
+   *  live), Play Back (a day's way played like a film, with its stops). The ways come from Code.gs "fleet-22" (fleetTrack).
+   * ===================================================================== */
+  const GP_ICO = {
+    pin: ICO.pin,
+    search: '<svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    user: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>',
+    fuel: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M6.5 7h5v4h-5zM14 11h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3"/></svg>'
+  };
+  const gpsV = no => S.byVno[no] || gpsStray(no);
+  /** 3 h 05 min / 12 min */
+  const hrMin = s => { const m = Math.max(0, Math.round(s / 60)), h = Math.floor(m / 60); return (h ? h + ' hr ' : '') + (m % 60 || !h ? m % 60 + ' min' : ''); };
+  const tkm = n => Math.round(n).toLocaleString('en-IN');
+
+  /* ---- 🔍 in the map: a number (or a part of it), a driver, a place. One vehicle left → the map goes to it by itself ---- */
+  function findBox(id, el) {
+    const L = window.L, box = document.createElement('div');
+    box.className = 'mp-find';
+    box.innerHTML = '<label>' + GP_ICO.search + '<input type="search" placeholder="Search vehicle" autocomplete="off" enterkeyhint="search" aria-label="Search a vehicle on this map"></label><div class="mp-fl" hidden></div>';
+    el.appendChild(box);
+    L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
+    const inp = box.querySelector('input'), list = box.querySelector('.mp-fl'), flat = s => norm(s).replace(/[^a-z0-9]/g, '');
+    let t = null, went = '';
+    const hits = () => {
+      const q = norm(inp.value), c = flat(q), on = (MAPS[id] && MAPS[id].vs) || [], have = new Set(on.map(v => v.vno));
+      if (!c) return [];
+      const all = on.concat(S.vehicles.filter(v => v.cat !== 'sold' && !have.has(v.vno)));
+      const nos = all.filter(v => flat(v.vno).includes(c));
+      return nos.length ? nos : all.filter(v => rqHit(v, q) || (gpsOf(v) && norm(gpsPlace(gpsOf(v))).includes(q)));
+    };
+    const go = no => {
+      const m = MAPS[id], v = gpsV(no);
+      went = no; inp.value = no; list.hidden = true; inp.blur();
+      if (!m) return;
+      if (m.vmk && m.vmk[no]) { m.map.closePopup(); if (gpsOf(v)) openGps(m, no); flyToTruck(m, no); }
+      else if (id === 'gpsMap' && S.gps.by[no]) gpsGo(no);                 // hidden by a filter of the tab
+      else if (el.classList.contains('mp-full') && id !== 'routeMap') { history.back(); setTimeout(() => showOnRoute(no), 300); }
+      else showOnRoute(no);                                                // no live GPS / not on this map: the Route map with only it
+    };
+    const draw = () => {
+      const m = MAPS[id], vs = hits(), c = flat(inp.value);
+      if (!c) { list.hidden = true; went = ''; return; }
+      const here1 = m && m.vmk ? vs.filter(v => m.vmk[v.vno]) : [];   // the only one of them on this map: straight to it
+      if (here1.length === 1 && c.length >= (vs.length === 1 ? 3 : 4) && went !== here1[0].vno) { go(here1[0].vno); return; }
+      list.hidden = false;
+      list.innerHTML = !vs.length ? '<div class="mp-f0">No vehicle found</div>'
+        : vs.slice(0, 7).map(v => { const g = gpsOf(v), here = m && m.vmk && m.vmk[v.vno]; return '<button type="button" data-find="' + esc(v.vno) + '" style="--c:' + CAT[v.cat].color + '"><b>' + esc(v.vno) + '</b><i>' + esc(CAT[v.cat].label) + '</i><small>' + (g ? '📡 ' + esc(gpsPlace(g)) : esc(v.cur || 'no location')) + (here ? '' : ' · opens the Route map') + '</small></button>'; }).join('') +
+          (vs.length > 7 ? '<div class="mp-f0">+' + (vs.length - 7) + ' more — type more of the number</div>' : '');
+    };
+    inp.addEventListener('input', () => { clearTimeout(t); went = ''; t = setTimeout(draw, IS_PHONE ? 450 : 300); });
+    inp.addEventListener('focus', () => { if (inp.value) { if (went) inp.select(); else draw(); } });
+    inp.addEventListener('blur', () => setTimeout(() => { list.hidden = true; }, 250));
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); clearTimeout(t); const v = hits()[0]; if (v) go(v.vno); }
+      if (e.key === 'Escape') { e.stopPropagation(); inp.value = ''; draw(); inp.blur(); }
+    });
+    list.addEventListener('click', e => { const b = e.target.closest('[data-find]'); if (b) go(b.dataset.find); });
+  }
+  /** the Route map with only this vehicle */
+  function showOnRoute(no) { setView('route'); $('#rq').value = no; S.rq = ''; routeSearch(no); routeMapInView(); }
+  /** to a vehicle on the Live GPS tab's map (from its card, its details, the search); mode: 'track' / 'play' opens that */
+  async function gpsGo(no, mode) {
+    if (S.view !== 'board' || S.btab !== 'gps') { S.btab = 'gps'; setView('board'); }
+    const there = () => { const m = MAPS.gpsMap; return m && m.sig && (m.vmk && m.vmk[no] || !gpsOf(gpsV(no))); };
+    if (S.gps.at && !there()) { S.gfil = ''; S.f.q = ''; $('#q').value = ''; S.f.caller = ''; renderAll(); }
+    for (let i = 0; i < 50 && !there(); i++) await new Promise(r => setTimeout(r, 200));
+    const m = MAPS.gpsMap;
+    if (!m || !S.gps.by[no] || S.view !== 'board') return;
+    if (mode) openTrack(m, no, mode); else { openGps(m, no); flyToTruck(m, no); }
+    mapToTop(m.map.getContainer());
+    if (!mode) setTimeout(() => { if (m.gp && m.gp.no === no && m.gp.mode === 'info' && m.map.getZoom() < CARD_Z) flyToTruck(m, no); }, 1300);   // the map was still settling: once more
+  }
+
+  /* ---- the panel ---- */
+  /** how much of the map the panel covers: at the right on a computer, at the bottom on a phone */
+  function gpPads(m) {
+    const el = m.map.getContainer(), p = el.querySelector('.mp-gp');
+    if (!p) return { r: 0, b: 0 };
+    return p.offsetWidth > el.clientWidth * 0.7 ? { r: 0, b: Math.min(p.offsetHeight, el.clientHeight * 0.7) } : { r: p.offsetWidth + 12, b: 0 };
+  }
+  /** a point into the middle of what is still to be seen of the map */
+  function centerOn(m, ll, z) {
+    const p = gpPads(m);
+    m.map.setView(m.map.unproject(m.map.project(ll, z).add([p.r / 2, p.b / 2]), z), z);
+  }
+  function gpBox(m) {
+    const el = m.map.getContainer(), L = window.L;
+    let b = el.querySelector('.mp-gp');
+    if (b) return b;
+    b = document.createElement('div');
+    b.className = 'mp-gp';
+    el.appendChild(b);
+    L.DomEvent.disableClickPropagation(b); L.DomEvent.disableScrollPropagation(b);
+    b.addEventListener('click', e => gpClick(m, e));
+    b.addEventListener('submit', e => { e.preventDefault(); gpDest(m); });
+    b.addEventListener('input', e => { if (e.target.matches('[data-pseek]')) { playOn(m, false); playAt(m, Number(e.target.value) / 1000 * m.gp.tr.len, true); } });
+    b.addEventListener('change', e => {
+      if (e.target.matches('[data-pday]') && e.target.value) openTrack(m, m.gp.no, 'play', e.target.value);
+      if (e.target.matches('[data-prate]')) { m.gp.rate = Number(e.target.value); store.set('vpt_prate', m.gp.rate); }
+    });
+    return b;
+  }
+  function gpLayers(m) {
+    const L = window.L;
+    ['track', 'dest', 'ring'].forEach(k => { if (!m[k]) m[k] = L.layerGroup().addTo(m.map); });
+  }
+  /** the map a little higher while a panel is open */
+  function gpTall(m, on) {
+    const el = m.map.getContainer(), h = el.clientHeight;
+    el.classList.toggle('mp-open', on);
+    if (el.clientHeight !== h) m.map.invalidateSize({ pan: false });
+    if (on && !el.classList.contains('mp-full')) mapToTop(el);
+  }
+  /** the page to the map, when part of it is outside the screen */
+  function mapToTop(el) {
+    const r = el.getBoundingClientRect(), head = $('.top').offsetHeight || 96;
+    if (r.top < head || r.bottom > window.innerHeight - (IS_PHONE ? 0 : 8)) window.scrollTo({ top: r.top + window.scrollY - head - 8, behavior: 'smooth' });
+  }
+  function openGps(m, no) {
+    const g = S.gps.by[no];
+    if (!g) { if (S.byVno[no]) openDetail(no); return; }
+    if (m.gp && m.gp.no === no && m.gp.mode === 'info') { gpRefresh(m); return; }
+    gpLayers(m);
+    gpEnd(m);
+    m.dest.clearLayers();
+    m.gp = { no: no, mode: 'info' };
+    gpTall(m, true);
+    gpDraw(m);
+    gpRing(m);
+    const p = gpPads(m), c = m.map.latLngToContainerPoint(g.ll), sz = m.map.getSize();   // not under its own panel
+    if (gpsOf(gpsV(no)) && (c.x > sz.x - p.r - 30 || c.y > sz.y - p.b - 20 || c.x < 20 || c.y < 60)) centerOn(m, g.ll, m.map.getZoom());
+  }
+  function closeGps(m) {
+    if (!m || !m.gp) return;
+    gpEnd(m);
+    m.gp = null;
+    m.dest.clearLayers(); m.ring.clearLayers();
+    const b = m.map.getContainer().querySelector('.mp-gp');
+    if (b) b.remove();
+    gpTall(m, false);
+  }
+  /** Track Route / Play Back off: the other vehicles and lines back on the map */
+  function gpEnd(m) {
+    if (m.gp) m.gp.on = false;
+    m.map.getContainer().classList.remove('mp-play');
+    if (m.track) m.track.clearLayers();
+    m.head = m.done = null;
+  }
+  function gpRing(m) {
+    const g = S.gps.by[m.gp.no], L = window.L;
+    m.ring.clearLayers();
+    if (g && m.gp.mode === 'info') m.ring.addLayer(L.marker(g.ll, { interactive: false, keyboard: false, zIndexOffset: 1500, icon: L.divIcon({ className: 'mk tk', iconSize: null, html: '<i class="tk-ring"></i>' }) }));
+  }
+  /** "17 min 43 s" it has been standing / moving */
+  function gpSince(g) {
+    if (!gpsFresh(g)) return gpsAgo(g);
+    if (!g.since) return gpsAgo(g);
+    const s = Math.max(0, Math.floor(Date.now() / 1000 - Math.abs(g.since))), h = Math.floor(s / 3600), d = Math.floor(h / 24);
+    return (g.since < 0 ? 'over ' : '') + (d ? d + 'd ' + h % 24 + 'h' : h ? h + 'h ' + Math.floor(s % 3600 / 60) + 'm' : Math.floor(s / 60) + 'm ' + s % 60 + 's');
+  }
+  const gpHead = (m, back) => {
+    const no = m.gp.no, v = gpsV(no), g = S.gps.by[no] || { t: 0, sp: 0 };
+    return '<div class="gp-h gp-' + gpsState(g) + '">' + (back ? '<button type="button" class="gp-x" data-gback aria-label="Back">‹</button>' : '<span class="gp-logo">' + ICO.truck + '</span>') +
+      '<div class="gp-n"><b>' + esc(no) + '</b><small>' + esc(back || g.vin || CAT[v.cat].label) + '</small>' + (back ? '' : '<small>' + esc(v.stray ? 'Not in the Calling Sheet' : CAT[v.cat].label + (v.item ? ' · ' + v.item : '')) + '</small>') + '</div>' +
+      '<span class="gp-t" title="' + (g.sp >= 3 ? 'Moving' : 'Standing') + ' since"><small>' + (gpsFresh(g) ? (g.sp >= 3 ? 'Moving' : 'Standing') : 'Last seen') + '</small><span data-gpsince>' + esc(gpSince(g)) + '</span></span>' +
+      '<button type="button" class="gp-x" data-gclose aria-label="Close">✕</button></div>';
+  };
+  const gpLive = (v, g) => {
+    const cell = (b, l) => '<div><b>' + b + '</b><small>' + l + '</small></div>', n = (x, u) => (x == null ? 'NA' : esc(x + u));
+    const lit = g.tank && g.fuel != null ? Math.round(g.tank * g.fuel / 100) : null;
+    return '<h4>Live Vehicle Information <small>' + esc(gpsAgo(g)) + '</small></h4><div class="gp-grid">' + cell(gpsFresh(g) ? g.sp + ' Km/Hr' : 'NA', 'Speed') + cell(g.odo == null ? 'NA' : tkm(g.odo) + ' Kms', 'Odometer Reading') + cell(n(g.fuel, ' %'), 'Fuel Level') +
+      cell(n(g.def, ' %'), 'DEF Level') + cell(n(g.bat, ' V'), 'Battery Voltage') + cell(n(g.hrs, ''), 'Engine Run Hrs') + '</div>' +
+      '<div class="gp-fuel">' + GP_ICO.fuel + '<b>Primary Fuel Level</b><span>' + (g.fuel == null ? 'NA' : (lit == null ? '' : '<i>' + lit + '</i> / ' + g.tank + 'L &nbsp; ') + '<i>' + g.fuel + '%</i>') + '</span></div><div class="gp-bar"><i style="width:' + (g.fuel || 0) + '%"></i></div>';
+  };
+  const gpAddr = (m, v, g) => {
+    const off = v.stray ? 0 : gpsOff(v, g);
+    return GP_ICO.pin + '<div><b>' + esc(gpsPlace(g)) + '</b><span data-gpaddr>' + esc(addrMem[addrKey(g.ll)] || '') + '</span>' + (off > 40 ? '<span class="gps-w">⚠ Calling Sheet says ' + esc(v.cur) + ' — ' + off + ' km from here</span>' : '') + '</div>';
+  };
+  function gpDraw(m) {
+    const b = gpBox(m), no = m.gp.no, v = gpsV(no), g = S.gps.by[no];
+    if (m.gp.mode !== 'info') { b.innerHTML = gpHead(m, m.gp.mode === 'play' ? 'Play Back' : 'Track Route — live') + trackHtml(m); return; }
+    const dl = $('#gpPlaces');
+    if (!dl.children.length) dl.innerHTML = [...new Set(S.vehicles.flatMap(x => [x.from, x.to]).filter(Boolean))].sort().map(x => '<option value="' + esc(x) + '">').join('');
+    b.innerHTML = '<div data-gph>' + gpHead(m) + '</div><div class="gp-body">' +
+      '<div class="gp-row">' + GP_ICO.user + '<div class="gp-drv">' + (v.stray ? 'Driver: <b>NA</b>' : driverHtml(v)) + '</div></div>' +
+      '<div class="gp-row" data-gpa>' + gpAddr(m, v, g) + '</div>' +
+      '<form class="gp-dest"><label>Destination :</label><input type="text" list="gpPlaces" value="' + esc(v.to || '') + '" placeholder="Enter Destination" autocomplete="off"><button type="submit">Apply</button></form><div class="gp-eta" data-gpeta hidden></div>' +
+      '<div class="gp-near" data-gpnear hidden></div>' +
+      '<div class="gp-live" data-gpl>' + gpLive(v, g) + '</div>' +
+      (v.stray ? '' : '<div class="gp-sheet"><span>Calling Sheet</span> <b>' + esc(v.cur || 'no location') + '</b>' + (v.from || v.to ? ' · ' + esc((v.from || '?') + ' → ' + (v.to || '?')) : '') + (v.callerName ? ' · ' + esc(v.callerName) : '') + '</div>') +
+      '</div><div class="gp-foot"><button type="button" data-gnear>Nearby</button><button type="button" data-gtrack>Track Route</button><button type="button" data-gplay>Play Back</button>' + (v.stray ? '' : '<button type="button" data-gdet>Detail</button>') + '</div>';
+    gpAddress(m);
+  }
+  /** the panel's live parts again (a new reading came); what is typed in it stays */
+  function gpRefresh(m) {
+    const b = m.map.getContainer().querySelector('.mp-gp'), g = m.gp && S.gps.by[m.gp.no];
+    if (!b || !m.gp) return;
+    if (!g) { closeGps(m); return; }
+    if (m.gp.mode === 'track') { trackMore(m); return; }
+    if (m.gp.mode !== 'info') return;
+    const v = gpsV(m.gp.no);
+    b.querySelector('[data-gph]').innerHTML = gpHead(m);
+    b.querySelector('[data-gpl]').innerHTML = gpLive(v, g);
+    b.querySelector('[data-gpa]').innerHTML = gpAddr(m, v, g);
+    gpAddress(m); gpRing(m);
+  }
+  setInterval(() => Object.values(MAPS).forEach(m => { const g = m.gp && S.gps.by[m.gp.no], s = g && !document.hidden && m.map.getContainer().querySelector('[data-gpsince]'); if (s) s.textContent = gpSince(g); }), 1000);
+  /* the address of the open vehicle's point, from OpenStreetMap (only the point is sent, not whose it is) */
+  const addrMem = {}, addrKey = ll => ll[0].toFixed(3) + ',' + ll[1].toFixed(3);
+  async function gpAddress(m) {
+    const gp = m.gp, g = S.gps.by[gp.no], k = addrKey(g.ll);
+    if (addrMem[k] != null || Date.now() - (gp.asked || 0) < 20000) return;
+    gp.asked = Date.now();
+    try {
+      const r = await fetchWithTimeout('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&accept-language=en&lat=' + g.ll[0].toFixed(5) + '&lon=' + g.ll[1].toFixed(5), {}, 12000);
+      const j = r.ok ? await r.json() : null;
+      if (j && j.display_name) addrMem[k] = j.display_name.replace(/, India$/, ' (India)');
+    } catch (e) { return; }   // without it: the nearest town is there anyway
+    const s = m.gp === gp && m.map.getContainer().querySelector('[data-gpaddr]');
+    if (s && S.gps.by[gp.no] && addrMem[addrKey(S.gps.by[gp.no].ll)]) s.textContent = addrMem[addrKey(S.gps.by[gp.no].ll)];
+  }
+  /** Destination → the road from where the vehicle is now: km, a lorry's time, when it gets there */
+  async function gpDest(m) {
+    const b = gpBox(m), gp = m.gp, g = S.gps.by[gp.no], out = b.querySelector('[data-gpeta]'), name = up(b.querySelector('.gp-dest input').value), L = window.L;
+    m.dest.clearLayers();
+    out.hidden = !name;
+    if (!name) return;
+    document.activeElement && document.activeElement.blur();
+    out.textContent = 'Finding the road…';
+    try {
+      let to = placeLL(name, true);
+      if (!to) {
+        const r = await fetchWithTimeout('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=in&viewbox=75.5,24,89,15.5&q=' + encodeURIComponent(name), {}, 12000), j = r.ok ? await r.json() : [];
+        if (j[0]) to = [Number(j[0].lat), Number(j[0].lon)];
+      }
+      if (m.gp !== gp) return;
+      if (!to) { out.textContent = '“' + name + '” was not found on the map'; return; }
+      const r = await fetchWithTimeout('https://router.project-osrm.org/route/v1/driving/' + g.ll[1] + ',' + g.ll[0] + ';' + to[1] + ',' + to[0] + '?overview=full&geometries=polyline', {}, 20000);
+      const j = r.ok ? await r.json() : null, rt = j && j.routes && j.routes[0];
+      if (m.gp !== gp) return;
+      if (!rt) { out.textContent = 'The road finder did not answer — try again'; return; }
+      const km = rt.distance / 1000, min = Math.max(rt.duration / 60 * 1.4, km * 60 / 45), at = new Date(Date.now() + min * 60000), pts = simplify(polyDecode(rt.geometry), 0.0006);
+      out.innerHTML = ICO.truck + ' <b>' + tkm(km) + ' km</b> to ' + esc(name) + ' · ~<b>' + esc(hrMin(min * 60)) + '</b> · there about <b>' + esc((todayKey(at) === todayKey() ? '' : prettyDate(todayKey(at)) + ', ') + clock(at)) + '</b>';
+      m.dest.addLayer(L.polyline(pts, { color: '#fff', weight: 8, opacity: .9, interactive: false, className: 'tk' }));
+      m.dest.addLayer(L.polyline(pts, { color: '#1a73e8', weight: 5, interactive: false, className: 'tk' }));
+      m.dest.addLayer(L.marker(to, { interactive: false, icon: L.divIcon({ className: 'mk tk', iconSize: null, html: '<div class="tk-end" style="--c:#ea4335"><b>🏁</b> ' + esc(name) + '</div>' }) }));
+      trackFit(m, pts);
+    } catch (e) { if (m.gp === gp) out.textContent = 'The road finder did not answer — try again'; }
+  }
+  /** Nearby: help on the road (Google Maps around the vehicle) and our own vehicles near it */
+  function gpNear(m) {
+    const n = gpBox(m).querySelector('[data-gpnear]'), g = S.gps.by[m.gp.no];
+    n.hidden = !n.hidden;
+    if (n.hidden) return;
+    const link = (q, t) => '<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/' + encodeURIComponent(q) + '/@' + g.ll[0] + ',' + g.ll[1] + ',13z">' + t + '</a>';
+    const own = Object.keys(S.gps.by).filter(no => no !== m.gp.no && gpsOf(gpsV(no))).map(no => [no, kmApart(g.ll, S.gps.by[no].ll)]).filter(x => x[1] < 150).sort((a, b) => a[1] - b[1]).slice(0, 4);
+    n.innerHTML = '<div>' + link('Tata Motors commercial vehicle service', 'Tata workshop') + link('petrol pump', 'Petrol pump') + link('truck tyre puncture repair', 'Tyre / puncture') + link('dhaba', 'Dhaba') + '</div>' +
+      (own.length ? '<small>Our vehicles near it</small><div>' + own.map(x => '<button type="button" data-gother="' + esc(x[0]) + '">' + esc(shortNo(x[0])) + ' · ' + Math.round(x[1]) + ' km</button>').join('') + '</div>' : '<small>None of our live vehicles within 150 km</small>');
+    n.scrollIntoView({ block: 'nearest' });
+  }
+  function gpClick(m, e) {
+    const gp = m.gp, on = s => e.target.closest(s);
+    if (!gp) return;
+    if (on('[data-gclose]')) { closeGps(m); return; }
+    if (on('[data-gback]')) { const no = gp.no; gpEnd(m); m.gp = null; openGps(m, no); flyToTruck(m, no); return; }
+    if (on('[data-gnear]')) { gpNear(m); return; }
+    if (on('[data-gtrack]')) { openTrack(m, gp.no, 'track'); return; }
+    if (on('[data-gplay]')) { openTrack(m, gp.no, 'play'); return; }
+    if (on('[data-gdet]')) { openDetail(gp.no); return; }
+    const o = on('[data-gother]'), s = on('[data-pstop]'), d = on('[data-pgo]');
+    if (o) { openGps(m, o.dataset.gother); flyToTruck(m, o.dataset.gother); return; }
+    if (on('[data-pplay]')) { playOn(m, !gp.on); return; }
+    if (d && !d.disabled) { openTrack(m, gp.no, 'play', d.dataset.pgo); return; }
+    if (s && gp.tr) {
+      const x = gp.tr.pts[Number(s.dataset.pstop)];
+      if (gp.mode === 'play') { playOn(m, false); playAt(m, gp.tr.axis[Number(s.dataset.pstop)], true); }
+      centerOn(m, x.ll, Math.max(13, m.map.getZoom()));
+    }
+  }
+
+  /* ---- Track Route / Play Back ---- */
+  const TK = { FAST: 60, STOP: 300, GAP: 1800, RATE: 120 };   // km/h shown red · a stop from 5 min · no signal from 30 min · seconds of the day in one second at 1×
+  const trackMem = {};
+  /** one vehicle's points of the days from … to, sorted, each once */
+  async function trackOf(no, from, to) {
+    const num = k => Number(k.replace(/-/g, '')), k = no + from + to, had = trackMem[k];
+    if (had && (to < todayKey() || Date.now() - had.at < 45000)) return had;
+    const r = await api('fleetTrack', { token: S.auth.token, vno: no, from: num(from), to: num(to) }), a = new Date(from + 'T00:00:00') / 1000, z = new Date(addDays(to, 1) + 'T00:00:00') / 1000, seen = {};
+    const pts = (r.pts || []).filter(p => p[0] >= a - 900 && p[0] < z && !seen[p[0]] && (seen[p[0]] = 1)).sort((x, y) => x[0] - y[0])
+      .map(p => ({ t: p[0], ll: [p[1] / 1e5, p[2] / 1e5], sp: p[3], on: p[4], odo: p[5] || 0 }));
+    return (trackMem[k] = { at: Date.now(), first: r.first, pts: pts });
+  }
+  /** the points → stops, gaps without signal, km, driving / standing time, and the film's time axis (a long stop is short in it) */
+  function trackSum(pts) {
+    const n = pts.length, stops = [], kind = ['drive'], axis = [0];
+    for (let i = 0; i < n; i++) {
+      if (pts[i].sp >= 3) continue;
+      let j = i;
+      while (j + 1 < n && pts[j + 1].sp < 3 && kmApart(pts[j + 1].ll, pts[i].ll) < 0.3) j++;
+      const nx = pts[j + 1], end = nx ? Math.max(pts[j].t, nx.t - kmApart(nx.ll, pts[j].ll) / Math.max(20, nx.sp) * 3600) : pts[j].t, p = stops[stops.length - 1], pv = pts[i - 1];
+      const beg = pv ? Math.min(pts[i].t, pv.t + kmApart(pv.ll, pts[i].ll) / Math.max(20, pv.sp) * 3600) : pts[i].t;   // it came to a stand between two readings
+      if (p && pts[i].t - p.t1 < 300 && kmApart(p.ll, pts[i].ll) < 0.3) { p.b = j; p.t1 = end; } else stops.push({ a: i, b: j, t0: beg, t1: end, ll: pts[i].ll });
+      i = j;
+    }
+    const long = stops.filter(s => s.t1 - s.t0 >= TK.STOP);
+    let gps = 0, gap = 0, max = 0, k = 0;
+    for (let i = 1; i < n; i++) {
+      const a = pts[i - 1], b = pts[i], dt = b.t - a.t, d = kmApart(a.ll, b.ll);
+      while (k < long.length && long[k].b < i) k++;
+      const s = long[k], inS = s && i - 1 >= s.a && i <= s.b;
+      kind[i] = inS ? 'stop' : dt > TK.GAP && d > 2 ? 'gap' : 'drive';
+      if (kind[i] === 'gap') gap += dt;
+      if (!inS) gps += d;
+      axis[i] = axis[i - 1] + (inS ? dt * Math.min(1, 700 / (s.t1 - s.t0)) : kind[i] === 'gap' ? Math.min(dt, 300) : Math.min(dt, 420));
+    }
+    pts.forEach(p => { max = Math.max(max, p.sp); });
+    const o = pts.filter(p => p.odo), od = o.length > 1 ? o[o.length - 1].odo - o[0].odo : -1, stand = long.reduce((x, s) => x + s.t1 - s.t0, 0);
+    const km = od >= gps * 0.6 && od <= gps * 2 + 5 ? od : gps * 1.04;   // the odometer when it fits; else the points (straight between them: a little short)
+    return { pts: pts, stops: long, kind: kind, axis: axis, len: n ? axis[n - 1] : 0, km: km, stand: stand, gap: gap, drive: n ? Math.max(0, pts[n - 1].t - pts[0].t - stand - gap) : 0, max: max };
+  }
+  const tClock = t => clock(new Date(t * 1000));
+  /** the day in one strip: green driving, orange halted, grey no signal */
+  function trackStrip(T) {
+    const c = { drive: '#22c55e', stop: '#f59e0b', gap: '#cbd5e1' }, out = [];
+    let k = '', from = 0;
+    for (let i = 1; i <= T.pts.length; i++) {
+      if (T.kind[i] === k) continue;
+      if (k) { const to = T.axis[i - 1] / (T.len || 1) * 100; out.push(c[k] + ' ' + from.toFixed(1) + '% ' + to.toFixed(1) + '%'); from = to; }
+      k = T.kind[i] || '';
+    }
+    return 'linear-gradient(90deg,' + (out.length ? out.join(',') : c.stop + ',' + c.stop) + ')';
+  }
+  function trackHtml(m) {
+    const gp = m.gp, T = gp.tr, today = todayKey(), d8 = s => { const x = String(s || ''); return x.length === 8 ? x.slice(0, 4) + '-' + x.slice(4, 6) + '-' + x.slice(6) : ''; }, first = d8(gp.first);
+    const day = gp.mode !== 'play' ? '' : '<div class="pb-day"><button type="button" data-pgo="' + addDays(gp.day, -1) + '"' + (first && gp.day <= first ? ' disabled' : '') + ' aria-label="The day before">‹</button><input type="date" data-pday value="' + gp.day + '" max="' + today + '"' + (first ? ' min="' + first + '"' : '') + '>' +
+      '<button type="button" data-pgo="' + addDays(gp.day, 1) + '"' + (gp.day >= today ? ' disabled' : '') + ' aria-label="The day after">›</button><span>' + (gp.day === today ? 'Today' : gp.day === addDays(today, -1) ? 'Yesterday' : prettyDate(gp.day)) + '</span></div>';
+    if (gp.load) return day + '<div class="pb-msg">Reading the way it went…</div>';
+    if (gp.err || !T || T.pts.length < 2) return day + '<div class="pb-msg">' + (gp.err ? esc(gp.err) : !gp.first ? '<b>Nothing recorded yet.</b><br>The way is being saved from now on — look again in about 15 minutes.' : '<b>No way saved for this vehicle on ' + esc(prettyDate(gp.day)) + '.</b><br>Recording began on ' + esc(prettyDate(first)) + '.') + '</div>';
+    const p0 = T.pts[0], p1 = T.pts[T.pts.length - 1], long = Math.max(1, ...T.stops.map(s => s.t1 - s.t0)), tile = (b, l) => '<div><b>' + b + '</b><small>' + l + '</small></div>';
+    const ev = (i, ic, t, h, sub) => '<button type="button" data-pstop="' + i + '"><i>' + ic + '</i><span><b>' + h + '</b><small>' + sub + '</small></span><em>' + t + '</em></button>';
+    return day + (gp.mode === 'play' ? '<div class="pb-bar"><button type="button" class="pb-go" data-pplay aria-label="Play">▶</button><div class="pb-sl"><div class="pb-strip" style="background:' + trackStrip(T) + '"></div><input type="range" data-pseek min="0" max="1000" value="0" aria-label="Time of the day"></div><select data-prate aria-label="How fast">' + [1, 2, 4, 8].map(x => '<option value="' + x + '"' + (x === gp.rate ? ' selected' : '') + '>' + x + '×</option>').join('') + '</select></div><div class="pb-now" data-pnow></div>'
+        : '<div class="pb-now" data-pnow></div>') +
+      '<div class="gp-body"><div class="pb-sum">' + tile(tkm(T.km) + ' km', 'Distance') + tile(hrMin(T.drive), 'Driving') + tile(hrMin(T.stand), 'Halted') + tile(T.max + ' km/h', 'Top speed') + '</div>' +
+      '<h4 class="pb-ht">' + (T.stops.length ? 'Halted at ' + T.stops.length + ' place' + (T.stops.length > 1 ? 's' : '') + ' <small>5 min or more · tap one to see it on the map</small>' : 'No halt of 5 min or more') + '</h4>' +
+      '<div class="pb-ev">' + ev(0, 'S', tClock(p0.t), 'Start · ' + esc(gpsPlace({ ll: p0.ll })), 'first place saved this day') +
+      T.stops.map((s, i) => ev(s.a, i + 1, '<u>' + esc(hrMin(s.t1 - s.t0)) + '</u>', esc(gpsPlace({ ll: s.ll })), tClock(s.t0) + ' – ' + (s.b === T.pts.length - 1 ? 'still there at the last reading' : tClock(s.t1)) +
+        '<span class="pb-len"><span style="width:' + Math.max(4, Math.round((s.t1 - s.t0) / long * 100)) + '%"></span></span>')).join('') +
+      ev(T.pts.length - 1, 'E', tClock(p1.t), (gp.day === today || gp.mode === 'track' ? 'Now · ' : 'End · ') + esc(gpsPlace({ ll: p1.ll })), 'last place saved') + '</div>' +
+      '<div class="pb-key"><i style="--c:#16a34a"></i>driving <i style="--c:#dc2626"></i>over ' + TK.FAST + ' km/h <i style="--c:#d97706"></i>halted <i class="dash"></i>no signal</div></div>';
+  }
+  async function openTrack(m, no, mode, day) {
+    const today = todayKey();
+    gpLayers(m); gpEnd(m);
+    m.map.closePopup(); m.dest.clearLayers(); m.ring.clearLayers();
+    const gp = m.gp = { no: no, mode: mode, day: day || today, load: true, u: 0, rate: store.get('vpt_prate', 2) };
+    m.map.getContainer().classList.add('mp-play');
+    gpTall(m, true);
+    gpDraw(m);
+    try {
+      if (!S.gps.track) throw new Error('Track Route / Play Back is not switched on yet: the new Code.gs has to be deployed once.');
+      const from = mode === 'track' && new Date().getHours() < 6 ? addDays(today, -1) : gp.day, r = await trackOf(no, from, gp.day);
+      gp.first = r.first; gp.tr = trackSum(r.pts.slice());
+    } catch (e) {
+      gp.err = String((e && e.message) || e);
+      if (e.code === 'auth') { logoutLocal(); openLogin(); }
+    }
+    if (m.gp !== gp) return;
+    gp.load = false;
+    gpDraw(m);
+    if (gp.tr && gp.tr.pts.length > 1) trackDraw(m, true);
+    else if (S.gps.by[no]) centerOn(m, S.gps.by[no].ll, 9);
+  }
+  function trackFit(m, pts) {
+    const p = gpPads(m), L = window.L;
+    m.map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [40, 64], paddingBottomRight: [40 + p.r, 30 + p.b], maxZoom: 14 });
+  }
+  function trackDraw(m, fit) {
+    const L = window.L, T = m.gp.tr, P = T.pts, n = P.length, col = { drive: '#16a34a', fast: '#dc2626', gap: '#64748b' };
+    m.track.clearLayers();
+    // each piece of the same kind is one line
+    const runs = [];
+    for (let i = 1; i < n; i++) {
+      const k = T.kind[i] === 'stop' ? 'drive' : T.kind[i] === 'gap' ? 'gap' : Math.min(P[i].sp, P[i - 1].sp) > TK.FAST ? 'fast' : 'drive', r = runs[runs.length - 1];
+      if (r && r.k === k) r.pts.push(P[i].ll); else runs.push({ k: k, pts: [P[i - 1].ll, P[i].ll] });
+    }
+    const all = P.map(p => p.ll), add = x => m.track.addLayer(x);
+    add(L.polyline(all, { color: '#fff', weight: 8, opacity: .85, interactive: false, className: 'tk' }));
+    runs.forEach(r => add(L.polyline(r.pts, { color: col[r.k], weight: r.k === 'gap' ? 3 : 4.5, dashArray: r.k === 'gap' ? '6 8' : null, interactive: false, className: 'tk' })));
+    if (m.gp.mode === 'play') add(m.done = L.polyline([], { color: '#1b1e4f', weight: 5, interactive: false, className: 'tk' }));
+    const mark = (ll, h, c, tip, z) => { const k = L.marker(ll, { zIndexOffset: z, icon: L.divIcon({ className: 'mk tk', iconSize: null, html: '<div class="tk-stop" style="--c:' + c + '">' + h + '</div>' }) }); k.bindPopup(tip, { className: 'mp-pop', maxWidth: 240 }); add(k); };
+    T.stops.forEach((s, i) => mark(s.ll, i + 1, '#d97706', '<b>Halt ' + (i + 1) + ' · ' + esc(gpsPlace({ ll: s.ll })) + '</b><br>' + tClock(s.t0) + ' – ' + tClock(s.t1) + ' · <b>' + esc(hrMin(s.t1 - s.t0)) + '</b><br><a target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + s.ll.join(',') + '">Google Maps</a>', 100));
+    mark(P[0].ll, 'S', '#15803d', '<b>Start</b> · ' + tClock(P[0].t) + '<br>' + esc(gpsPlace({ ll: P[0].ll })), 200);
+    if (m.gp.mode === 'play') mark(P[n - 1].ll, 'E', '#b91c1c', '<b>' + (m.gp.day === todayKey() ? 'Now' : 'End') + '</b> · ' + tClock(P[n - 1].t) + '<br>' + esc(gpsPlace({ ll: P[n - 1].ll })), 150);
+    m.head = L.marker(P[0].ll, { interactive: false, zIndexOffset: 5000, icon: L.divIcon({ className: 'mk tk', iconSize: null, html: '<div class="tk-head"><i>➤</i><b></b></div>' }) });
+    add(m.head);
+    if (fit) trackFit(m, all);
+    playAt(m, m.gp.mode === 'play' ? 0 : T.len);
+  }
+  /** the film at u (on its time axis): the lorry, the line behind it, the clock */
+  function playAt(m, u, follow) {
+    const gp = m.gp, T = gp && gp.tr, P = T && T.pts;
+    if (!P || P.length < 2 || !m.head) return;
+    u = Math.max(0, Math.min(T.len, u));
+    gp.u = u;
+    let a = 0, b = P.length - 1;
+    while (b - a > 1) { const c = (a + b) >> 1; if (T.axis[c] <= u) a = c; else b = c; }
+    const w = T.axis[b] - T.axis[a], f = w ? Math.min(1, (u - T.axis[a]) / w) : 1, A = P[a], B = P[b], kind = T.kind[b];
+    const ll = [A.ll[0] + (B.ll[0] - A.ll[0]) * f, A.ll[1] + (B.ll[1] - A.ll[1]) * f], t = A.t + (B.t - A.t) * f, sp = f > 0.5 ? B.sp : A.sp;
+    m.head.setLatLng(ll);
+    const tick = performance.now(), slow = LITE ? 3 : IS_PHONE ? 2 : 1;
+    if (m.done && (follow || !gp.on || (gp.di !== a && tick - (gp.lineAt || 0) > 180 * slow))) { gp.di = a; gp.lineAt = tick; m.done.setLatLngs(P.slice(0, a + 1).map(p => p.ll).concat([ll])); }
+    const el = m.head.getElement(), st = kind === 'stop' ? T.stops.find(s => s.a <= a && b <= s.b) : null;
+    if (el) {
+      if (kmApart(A.ll, B.ll) > 0.02 && kind !== 'stop') el.querySelector('i').style.transform = 'rotate(' + (Math.atan2((B.ll[1] - A.ll[1]) * Math.cos(A.ll[0] * Math.PI / 180), B.ll[0] - A.ll[0]) * 180 / Math.PI - 90).toFixed(0) + 'deg)';
+      el.querySelector('b').textContent = shortNo(gp.no) + ' · ' + (st ? 'standing' : kind === 'gap' ? 'no signal' : sp + ' km/h');
+      el.firstChild.classList.toggle('stand', !!st || sp < 3);
+    }
+    if (gp.on && !follow && tick - (gp.txtAt || 0) < 130 * slow && u < T.len) return;
+    gp.txtAt = tick;
+    const box = gpBox(m), now = box.querySelector('[data-pnow]'), rng = box.querySelector('[data-pseek]');
+    if (now) now.innerHTML = '<b>' + tClock(t) + '</b> <span>' + (st ? 'standing ' + esc(hrMin(st.t1 - st.t0)) : kind === 'gap' ? 'no signal' : sp + ' km/h') + ' · ' + esc(gpsPlace({ ll: ll })) + '</span>';
+    if (rng && document.activeElement !== rng || rng && gp.on) rng.value = T.len ? Math.round(u / T.len * 1000) : 0;
+    if ((gp.on || follow) && Date.now() - (gp.pan || 0) > 700) {   // stay on it when it runs out of the picture
+      const c = m.map.latLngToContainerPoint(ll), z = m.map.getSize(), p = gpPads(m);
+      if (c.x < 40 || c.y < 60 || c.x > z.x - p.r - 40 || c.y > z.y - p.b - 40) { gp.pan = Date.now(); m.map.panTo(m.map.unproject(m.map.project(ll).add([p.r / 2, p.b / 2])), { animate: true, duration: .4 }); }
+    }
+  }
+  function playOn(m, on) {
+    const gp = m.gp, b = m.map.getContainer().querySelector('[data-pplay]');
+    if (!gp || !gp.tr || gp.mode !== 'play') return;
+    gp.on = on;
+    if (b) { b.textContent = on ? '❚❚' : '▶'; b.setAttribute('aria-label', on ? 'Pause' : 'Play'); }
+    if (!on) return;
+    if (gp.u >= gp.tr.len - 1) gp.u = 0;
+    let last = performance.now(), late = 0;
+    const step = t => {
+      if (m.gp !== gp || !gp.on) return;
+      if (!m.map.getContainer().clientWidth) { playOn(m, false); return; }   // another tab of the website
+      if (t - last < (LITE ? 75 : IS_PHONE ? 45 : 25)) { requestAnimationFrame(step); return; }
+      if (IS_PHONE && !LITE) {   // this phone does not keep up: lighter from now on
+        late = t - last > 160 ? late + 1 : Math.max(0, late - 0.2);
+        if (late > 8) { LITE = true; store.set('vpt_lite', true); document.documentElement.classList.add('lite'); }
+      }
+      const dt = Math.min(200, Math.max(0, t - last)) / 1000;
+      last = t;
+      playAt(m, gp.u + dt * TK.RATE * gp.rate);
+      if (gp.u >= gp.tr.len) { playOn(m, false); return; }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  /** Track Route: the newest reading put on to the line, the map goes along */
+  function trackMore(m) {
+    const gp = m.gp, g = S.gps.by[gp.no], T = gp.tr;
+    const h = m.map.getContainer().querySelector('.gp-h');
+    if (h) h.outerHTML = gpHead(m, 'Track Route — live');
+    if (!T || !g || !T.pts.length || g.t <= T.pts[T.pts.length - 1].t) return;
+    gp.tr = trackSum(T.pts.concat([{ t: g.t, ll: g.ll, sp: g.sp, on: g.on, odo: g.odo || 0 }]));
+    const b = m.map.getContainer().querySelector('.mp-gp .gp-body'), y = b ? b.scrollTop : 0;
+    gpDraw(m);
+    trackDraw(m, false);
+    playAt(m, gp.tr.len, true);
+    const nb = m.map.getContainer().querySelector('.mp-gp .gp-body');
+    if (nb) nb.scrollTop = y;
+  }
+
   async function renderRouteMap() {
     const note = $('#routeMapNote'), seq = S.rmapSeq = (S.rmapSeq || 0) + 1;
     let m;
@@ -6030,15 +6515,8 @@
       if (e.target.closest('a')) return;
       if (e.target.closest('[data-glogin]')) { openLogin(); return; }
       const fly = e.target.closest('[data-gfly]');
-      if (fly) {   // a card's "Show on the map": up to the map, and the map to it
-        const el = $('#gpsMap'), head = $('.top').offsetHeight || 96;
-        window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - head - 8, behavior: 'smooth' });
-        const m = MAPS.gpsMap, no = fly.dataset.gfly;
-        if (!m || !m.vmk) return;
-        flyToTruck(m, no);
-        setTimeout(() => { if (S.btab === 'gps' && !S.detail && m.map.getZoom() < CARD_Z) flyToTruck(m, no); }, 1300);   // the map was still settling: once more
-        return;
-      }
+      const pb = e.target.closest('[data-gfplay]');
+      if (fly || pb) { gpsGo(fly ? fly.dataset.gfly : pb.dataset.gfplay, fly ? '' : 'play'); return; }   // a card's "Show on the map" / "Play Back"
       const g = e.target.closest('[data-group]');
       if (g) {
         const id = g.dataset.group;
@@ -6108,7 +6586,9 @@
     $('#sheetOverlay').addEventListener('click', e => {
       if (e.target.id === 'sheetOverlay' || e.target.closest('[data-close]')) { closeDetail(); return; }
       const gm = e.target.closest('[data-gpsmap]');   // a vehicle's details → the Route map with only it
-      if (gm) { const no = gm.dataset.gpsmap; closeDetail(); setTimeout(() => { setView('route'); $('#rq').value = no; S.rq = ''; routeSearch(no); routeMapInView(); }, 250); return; }
+      if (gm) { const no = gm.dataset.gpsmap; closeDetail(); setTimeout(() => showOnRoute(no), 250); return; }
+      const gb = e.target.closest('[data-gpsplay]');
+      if (gb) { const no = gb.dataset.gpsplay, f = $('.mp-map.mp-full'); closeDetail(); setTimeout(() => { if (f) mapFull(f, false); gpsGo(no, 'play'); }, 300); return; }
       const s = e.target.closest('[data-seen-id]');
       if (s) { markSeen([s.dataset.seenId]); renderDetail(); }
     });
