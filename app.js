@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v124';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v125';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -4274,18 +4274,11 @@
     declutterSoon(m);
   }
 
-  /** where a truck stands on the map: its live GPS place, else its current town, moved onto its own route's road when
-   *  the town is on it */
-  function truckAt(v, m) {   // m: only onto a road that is on this map
+  /** where a truck stands on the map: its live GPS place, else exactly the place written as its current location (v125:
+   *  no longer moved onto its road — "MUL" in the sheet stands at Mul) */
+  function truckAt(v) {
     const gp = gpsOf(v);
-    if (gp) return gp.ll;
-    const ll = truckTown(v);
-    if (!ll) return null;
-    const a = placeLL(v.from, true), b = placeLL(v.to, true), rd = road(a, b);
-    if (!rd || (m && !m.drawn.has(roadKey(a, b)))) return ll;
-    // the chosen route shows all its ways: onto the nearest of them
-    const on = ((m && m.ways[roadKey(a, b)]) || [rd.pts]).map(pts => snapOn(pts, ll, 30)).filter(Boolean);
-    return on.sort((x, y) => kmApart(x, ll) - kmApart(y, ll))[0] || ll;
+    return gp ? gp.ll : truckTown(v);
   }
   /** the town a truck is in now (loading / unloading ones with no current location: their From / To) */
   function truckTown(v) {
@@ -4626,11 +4619,13 @@
       map.on('zoomend', near);
       near();
       map.on('zoomend moveend', () => MAPS[id] && declutterSoon(MAPS[id]));
+      countsAtPlaces(L);
       // places near each other share one pill; zoomed in (cards) they must be further apart to stand alone
       const trucks = L.markerClusterGroup({
         maxClusterRadius: z => (z >= CARD_Z ? 64 : 56), showCoverageOnHover: false, spiderfyOnMaxZoom: true, zoomToBoundsOnClick: true,
-        iconCreateFunction: cl => L.divIcon({ className: 'mk', iconSize: null, html: '<div class="mk-in">' + pillHtml(cl.getAllChildMarkers().flatMap(x => x.options.vs || [])) + '</div>' })
+        iconCreateFunction: cl => L.divIcon({ className: 'mk', iconSize: null, html: topAt(cl.getAllChildMarkers().flatMap(x => x.options.vs || []), [cl.getLatLng().lat, cl.getLatLng().lng]) + '<div class="mk-in mk-grp mk-many"><div class="mk-sum">' + pillHtml(cl.getAllChildMarkers().flatMap(x => x.options.vs || [])) + '</div></div>' })
       });
+      trucks.on('animationend', () => MAPS[id] && declutterSoon(MAPS[id], 260));   // the add-on says so 0.1 s before the markers have come to rest
       m = MAPS[id] = { map: map, lines: L.layerGroup().addTo(map), marks: L.layerGroup().addTo(map), trucks: trucks.addTo(map), fit: '', office: officeMark(L, map), setBase: setBase };
       // + and − with a vehicle's panel open: around that vehicle (the middle of the map is under the panel)
       ['zoomIn', 'zoomOut'].forEach(f => {
@@ -4657,6 +4652,21 @@
     const oc = m.office && m.office.getElement() && m.office.getElement().querySelector('.mk-office span');
     if (oc) oc.textContent = officeVs().length || '';   // how many vehicles are at the office now
     return m;
+  }
+  /** a count of several places stands at the one with the most trucks (the marker-cluster add-on would put it in the
+   *  middle of them, where no truck is) */
+  function countsAtPlaces(L) {
+    const P = L.MarkerCluster && L.MarkerCluster.prototype, was = P && P._recalculateBounds;
+    if (!was || P.vptPlace) return;
+    P.vptPlace = true;
+    P._recalculateBounds = function () {
+      was.call(this);
+      let best = null;
+      this._markers.forEach(x => { const n = (x.options.vs || []).length; if (!best || n > best.n) best = { n: n, ll: x.getLatLng() }; });
+      this._childClusters.forEach(x => { if (x.vptBest && (!best || x.vptBest.n > best.n)) best = x.vptBest; });
+      this.vptBest = best;
+      if (best) this._latlng = best.ll;
+    };
   }
   /** every vehicle whose current location is the office */
   const officeVs = () => S.vehicles.filter(v => v.cat !== 'sold' && /\bOFFICE\b/.test(up(v.cur)));
@@ -4686,9 +4696,9 @@
     }
     return pts;
   }
-  /** a line with white dashes running along it (the way the trucks go) and a small lorry two thirds of the way */
   /** a line a → b along the real road (a gentle curve until the road is known), Google style: coloured with an edge,
-   *  white dashes running the way the trucks go, a small lorry two thirds along. Returns the road ({ pts, km, min }) or null.
+   *  white dashes running the way the trucks go. No lorry on it: a lorry on a map is always a vehicle, where it is now
+   *  (v125). Returns the road ({ pts, km, min }) or null.
    *  o.look: 'all' (many routes at once), 'sel' (the chosen route, thick), 'dim' (the others while one is chosen), 'hub' */
   function flowLine(m, a, b, o) {   // o.rd: draw this way of a → b instead of its road
     const L = window.L, rd = o.rd || road(a, b), pts = rd ? rd.pts : arc(a, b, 0.14), n = o.n || 1, look = o.look || 'hub';
@@ -4706,23 +4716,14 @@
     // running dashes: only on the chosen route / hub lines (dozens of moving lines make panning stutter; a phone: not on
     // the trucks' own ways either)
     if (look !== 'all' && !(IS_PHONE && look === 'leg')) m.lines.addLayer(L.polyline(pts, { color: '#fff', weight: look === 'sel' ? 2.2 : 1.4, opacity: look === 'all' ? .5 : .85, dashArray: look === 'sel' ? '3 13' : '2 10', interactive: false, className: 'mp-flow' }));
-    // two roads together (there and back): the second lorry stands further along, never one on another; with no room
-    // left (short roads) it shows when the map is zoomed in
-    const tops = m.drawn.tops = m.drawn.tops || [], spot = f => Math.max(1, Math.round((pts.length - 1) * f));
-    const free = f => { const c = m.map.project(pts[spot(f)], 7); return tops.every(x => x.distanceTo(c) > 26); };
-    const f = [0.62, 0.5, 0.4, 0.72, 0.3, 0.8].find(free), i = spot(f || 0.62), p = m.map.project(pts[i - 1], 8), q = m.map.project(pts[i], 8);
-    if (f) tops.push(m.map.project(pts[i], 7));
-    const deg = Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI;
-    m.lines.addLayer(L.marker(pts[i], { interactive: false, keyboard: false, zIndexOffset: -1500,   // under the trucks
-      icon: L.divIcon({ className: 'mk', iconSize: null, html: '<i class="mk-top' + (look === 'sel' ? ' big' : f ? '' : ' tight') + '" style="--c:' + (o.edge && look === 'sel' ? o.edge : o.color) + ';--r:' + (deg + 90).toFixed(0) + 'deg">' + ICO.top + '</i>' }) }));
     return rd;
   }
-  /** Google-style box on the road: 🚚 8 hr 28 min / 286 km */
+  /** Google-style box on the road: 🕒 8 hr 28 min / 286 km */
   function etaBox(m, rd, from, i) {   // from: the place it starts at, i: which box — several boxes stand at different spots
     const L = window.L, at = [0.5, 0.3, 0.7, 0.18, 0.42, 0.6, 0.25, 0.8, 0.36, 0.52][(i || 0) % 10];
     const mid = rd.pts[Math.floor((rd.pts.length - 1) * (i === undefined ? 0.5 : at))];
     m.lines.addLayer(L.tooltip({ permanent: true, direction: i % 2 ? 'left' : 'right', offset: [i % 2 ? -10 : 10, 0], className: 'mp-eta-tip', interactive: false })
-      .setLatLng(mid).setContent('<div class="mp-eta">' + ICO.truck + '<div><b>~' + esc(truckTime(rd.min, rd.km)) + '</b><small>' + (from ? esc(from) + ' · ' : '') + rd.km + ' km</small></div></div>'));
+      .setLatLng(mid).setContent('<div class="mp-eta">' + ICO.clock + '<div><b>~' + esc(truckTime(rd.min, rd.km)) + '</b><small>' + (from ? esc(from) + ' · ' : '') + rd.km + ' km</small></div></div>'));
   }
   /** a box on one way of the chosen route — its number, truck time, name and km — where it runs apart from the others */
   function wayBox(m, l, i, ls) {
@@ -4736,7 +4737,7 @@
     }
     const faint = ls.length > 1 && !l.stops.length;   // no truck on this way now: a softer box, the first to give way
     m.lines.addLayer(L.tooltip({ permanent: true, direction: i % 2 ? 'left' : 'right', offset: [i % 2 ? -10 : 10, 0], className: 'mp-eta-tip' + (faint ? ' mp-faint' : ''), interactive: false, opacity: faint ? .6 : .9 })
-      .setLatLng(at).setContent('<div class="mp-eta mp-way" style="--lc:' + l.col + '">' + (ls.length > 1 ? '<i class="rw-no">' + (i + 1) + '</i>' : ICO.truck) +
+      .setLatLng(at).setContent('<div class="mp-eta mp-way" style="--lc:' + l.col + '">' + (ls.length > 1 ? '<i class="rw-no">' + (i + 1) + '</i>' : ICO.clock) +
         '<div><b>~' + esc(truckTime(l.w.min, l.w.km)) + '</b><small>' + (l.code ? esc(l.code) + ' · ' : '') + (l.name ? 'via ' + esc(l.name) + ' · ' : '') + l.w.km + ' km</small></div></div>'));
   }
   /** one route with 2–3 ways (the same From → To): every way on the map in its own colour — pink, gold, sky, lime as in
@@ -4767,9 +4768,9 @@
       const gp = gpsOf(v);
       if (gp) { own.push({ ll: gp.ll, name: gpsPlace(gp), vs: [v], gps: true }); return; }
       const name = v.cur || (v.cat === 'loading' ? v.from : v.cat === 'unloading' ? v.to : '');
-      const ll = truckAt(v, m);
+      const ll = truckAt(v);
       if (!ll) { (lost[name || 'No current location'] = lost[name || 'No current location'] || []).push(v); return; }
-      // one marker per town: trucks there on different roads would stand a few hundred metres apart, one card on another
+      // one marker per town
       const k = name ? 'n:' + spellKey(name) : ll.join(','), g = at[k] = at[k] || { ll: ll, name: name, vs: [] };
       if (g.ll.join() !== ll.join()) g.ll = truckTown(v) || g.ll;   // on more than one road: the town itself
       g.vs.push(v);
@@ -4786,11 +4787,11 @@
     });
     groups.forEach(g => {
       const n = g.vs.length, list = byStatus(g.vs), v = list[0], g1 = n === 1 && gpsOf(v);
-      const small = n === 1 ? '<div class="mk-one' + (g1 && gpsFresh(g1) ? ' live' : '') + '" style="--c:' + CAT[v.cat].color + '">' + ICO.truck + '<span>' + esc(shortNo(v.vno)) + '</span></div>' : pillHtml(list);
+      const small = n === 1 ? '<div class="mk-one' + (g1 && gpsFresh(g1) ? ' live' : '') + '" style="--c:' + CAT[v.cat].color + '"><span>' + esc(shortNo(v.vno)) + '</span></div>' : pillHtml(list);
       const card = '<div class="mk-card"><div class="mk-card-h">' + ICO.pin + '<b>' + esc(g.name || '?') + '</b><span>' + n + '</span></div>' +
         list.slice(0, CARD_MAX).map(x => '<button type="button" class="mk-v" data-v="' + esc(x.vno) + '" style="--c:' + CAT[x.cat].color + '"><i></i><b>' + esc(shortNo(x.vno)) + '</b><small>' + esc(gpsMoving(gpsOf(x)) ? gpsOf(x).sp + ' km/h' : CAT_SHORT[x.cat] || CAT[x.cat].label) + '</small></button>').join('') +
         (n > CARD_MAX ? '<div class="mk-more">+' + (n - CARD_MAX) + ' more · tap to see all</div>' : '') + '</div>';
-      const mk = L.marker(g.ll, { icon: L.divIcon({ className: 'mk', iconSize: null, html: (g1 ? topNow(g1) : '') + '<div class="mk-in mk-grp"><div class="mk-sum">' + small + '</div>' + card + '</div>' }),
+      const mk = L.marker(g.ll, { icon: L.divIcon({ className: 'mk', iconSize: null, html: (g1 ? topNow(g1) : topAt(g.vs, g.ll)) + '<div class="mk-in mk-grp"><div class="mk-sum">' + small + '</div>' + card + '</div>' }),
         zIndexOffset: 2000 + n, riseOnHover: true, vs: g.vs });   // over the OFFICE tag: zoomed in, the card says who is there
       const c = {};
       list.forEach(x => { c[x.cat] = (c[x.cat] || 0) + 1; });
@@ -4804,6 +4805,35 @@
       m.trucks.addLayer(mk);
     });
     return lost;
+  }
+  /** the small lorry at a place of the Calling Sheet: in the colour of the status most trucks there have, its nose the way
+   *  they go next (along the road, when their road passes here); standing ones nose up */
+  function topAt(vs, ll) {
+    const c = {};
+    vs.forEach(v => { c[v.cat] = (c[v.cat] || 0) + 1; });
+    const cat = Object.keys(c).sort((x, y) => c[y] - c[x])[0], v = vs.find(x => x.cat === cat), next = truckNext(v);
+    return '<i class="mk-top" style="--c:' + CAT[cat].color + ';--r:' + (next ? headNext(v, next, ll) : 0) + 'deg">' + ICO.top + '</i>';
+  }
+  /** which way a truck at ll looks when it goes on to its next place; worked out once per place and route (asked at every zoom) */
+  const headMem = new Map();
+  function headNext(v, next, ll) {
+    const k = v.from + '|' + v.to + '|' + next + '|' + ll[0] + ',' + ll[1], was = headMem.get(k);
+    if (was != null) return was;
+    const to = placeLL(next, true);
+    if (!to) return 0;
+    if (kmApart(ll, to) <= 3) return 0;
+    const a = placeLL(v.from, true), b = placeLL(v.to, true), rd = road(a, b);
+    let at = to;
+    if (rd && kmApart(to, b) < 3) {   // the road's direction at the point nearest to it
+      const kx = Math.cos(ll[0] * Math.PI / 180), P = rd.pts;
+      let i = 0, d = Infinity;
+      for (let n = 0; n < P.length; n++) { const y = P[n][0] - ll[0], x = (P[n][1] - ll[1]) * kx, q = y * y + x * x; if (q < d) { d = q; i = n; } }
+      const p = P[Math.min(P.length - 1, i + 1)], q = P[Math.max(0, i - 1)];
+      if (Math.sqrt(d) * 111 < 10 && kmApart(q, p) > 0.01) at = [ll[0] + p[0] - q[0], ll[1] + p[1] - q[1]];
+    }
+    const deg = Math.round(headTo(ll, at));
+    if (rd || !a || !b) headMem.set(k, deg);   // the road may still be on its way: then once more
+    return deg;
   }
   /** where a vehicle with live GPS is: the lorry from above, turned the way it goes (green), standing orange, old signal grey */
   const topNow = g => '<i class="mk-top mk-now" style="--c:' + { move: '#16a34a', stand: '#f28a1c', old: '#8a90a6' }[gpsState(g)] + ';--r:' + (g.dir || 0) + 'deg">' + ICO.top + '</i>';
@@ -4861,32 +4891,48 @@
    *  zoomed in); a time box or name that would, hides. Runs again after every zoom / move. */
   function declutter(m) {
     const el = m.map.getContainer();
-    // zoomed in: a truck card on another moves to a free side of its place (the bigger cards stay put)
-    const placed = [], free = q => !placed.some(k => q.left < k.right + 3 && k.left < q.right + 3 && q.top < k.bottom + 3 && k.top < q.bottom + 3);
-    [...el.querySelectorAll('.mk-card')].filter(e => { e.style.transform = ''; e.classList.remove('moved'); return e.offsetParent !== null; })
-      .sort((a, b) => b.childElementCount - a.childElementCount).forEach(e => {
-        let r = e.getBoundingClientRect();
-        if (!free(r)) {
-          const w = r.width + 6, h = r.height + 6;
-          const ok = [[0, h], [0, -h], [w, 0], [-w, 0], [w, h], [-w, h], [w, -h], [-w, -h]].some(([dx, dy]) => {
-            e.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
-            r = e.getBoundingClientRect();
-            return free(r);
-          });
-          if (!ok) { e.style.transform = ''; r = e.getBoundingClientRect(); } else e.classList.add('moved');   // moved: its pointer no longer points at the place
-        }
-        placed.push(r);
-      });
+    // first everything back to its own place, then all sizes read at once, then the moves: reading and moving by turns
+    // makes the browser lay out the page again for every label
+    const shown = e => e.offsetParent !== null, box = e => e.getBoundingClientRect(), area = r => Math.max(1, (r.right - r.left) * (r.bottom - r.top));
+    const over = (p, q) => Math.max(0, Math.min(p.right, q.right) - Math.max(p.left, q.left) - 1) * Math.max(0, Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) - 1);
+    const signs = [...el.querySelectorAll('.mk-office, .mk-hub, .mk-tag, .mk-pinw')], cards = [...el.querySelectorAll('.mk-grp > .mk-card, .mk-grp > .mk-sum')];
     const all = [...el.querySelectorAll('.mk-hub, .mk-tag, .mp-eta-tip, .mk-lbl')];
-    all.forEach(e => { e.classList.remove('mk-small', 'mk-off', 'mk-flip'); e.style.marginLeft = e.style.marginTop = ''; });
+    signs.forEach(e => e.classList.remove('on-top'));
+    cards.forEach(e => { if (e.style.transform) e.style.transform = ''; e.classList.remove('moved'); });
+    all.forEach(e => { e.classList.remove('mk-small', 'mk-off', 'mk-flip'); if (e.style.marginLeft || e.style.marginTop) e.style.marginLeft = e.style.marginTop = ''; });
+    // the lorries stand on their spots and never move; a place's own label over its spot stands clear of the lorry there
+    const R = box(el);
+    const tops = [...el.querySelectorAll('.mk-top')].filter(shown).map(e => { const r = box(e); return { e: e, r: r, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, g: e.offsetHeight / 2 + 3, w: 1 }; });
+    signs.filter(e => { const p = box(e.parentElement); return shown(e) && tops.some(t => Math.hypot(t.x - p.left, t.y - p.top) < 14); }).forEach(e => e.classList.add('on-top'));
+    // each place's number / counts / card: next to its own lorry, on the side where it covers no other lorry or label (and
+    // not over the edge of the map, when the place itself is on it)
+    const busy = tops.concat(signs.filter(e => shown(e) && !e.classList.contains('mk-tag')).map(e => ({ r: box(e), w: 2 }))), moves = [];
+    cards.filter(shown).map(e => ({ e: e, r: box(e), own: tops.find(t => t.e === e.parentElement.previousElementSibling) })).sort((x, y) => area(y.r) - area(x.r)).forEach(({ e, r, own }) => {
+      const w = r.width, h = r.height, inside = own && own.x > R.left && own.x < R.right && own.y > R.top && own.y < R.bottom;
+      const cost = q => (inside ? .6 * (1 - over(R, q) / Math.max(1, (w - 1) * (h - 1))) : 0) +
+        busy.reduce((n, k) => { if (k === own) return n; const o = over(k.r, q); return o ? n + o / (k.w === 3 ? Math.min(area(k.r), area(q)) : area(k.r)) * k.w : n; }, 0);
+      let best = r, n = cost(r);
+      if (n < .02) n = 0;
+      if (n && own) {
+        const g = own.g, x = own.x, y = own.y;
+        [[x - w / 2, y + g], [x - w / 2, y - g - h], [x + g, y - h / 2], [x - g - w, y - h / 2], [x - 16, y + g], [x + 16 - w, y + g], [x - 16, y - g - h], [x + 16 - w, y - g - h], [x + g, y - h], [x - g - w, y - h], [x + g, y], [x - g - w, y]].forEach(([l, t]) => {
+          if (n < .02) return;
+          const q = { left: l, top: t, right: l + w, bottom: t + h }, k = cost(q);
+          if (k < n - .02) { n = k; best = q; }
+        });
+        if (best !== r) moves.push([e, best.left - r.left, best.top - r.top]);
+      }
+      busy.push({ r: best, w: 3 });
+    });
+    moves.forEach(([e, x, y]) => { e.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)'; e.classList.add('moved'); });
     const rank = e => e.classList.contains('mk-hub') ? 1e6 : e.classList.contains('mk-tag') ? 1e4 + (+e.dataset.n || 0)
       : e.classList.contains('mp-eta-tip') ? (e.classList.contains('mp-faint') ? 4e3 : 5e3) : e.classList.contains('major') ? 2e3 : 1e3;
     // the big A / B pins, the OFFICE tag and the trucks (pills, lorries, cards) stay uncovered
-    const kept = [...el.querySelectorAll('.mk-pinw, .mk-office, .mk-card, .mk-pill, .mk-one')].filter(e => e.offsetParent !== null && !e.closest('.mp-key')).map(e => e.getBoundingClientRect()), pad = 2;
+    const kept = [...el.querySelectorAll('.mk-pinw, .mk-office, .mk-card, .mk-pill, .mk-one, .mk-top')].filter(e => e.offsetParent !== null && !e.closest('.mp-key')).map(e => e.getBoundingClientRect()), pad = 2;
     const hits = r => kept.some(k => r.left < k.right + pad && k.left < r.right + pad && r.top < k.bottom + pad && k.top < r.bottom + pad);
     all.filter(e => e.offsetParent !== null).sort((a, b) => rank(b) - rank(a)).forEach(e => {
       let r = e.getBoundingClientRect();
-      if (!hits(r)) { kept.push(r); return; }
+      if (!hits(r) || e.classList.contains('mk-hub')) { kept.push(r); return; }   // the hub's own name is always there
       if (e.classList.contains('mp-eta-tip')) {   // a time box: try the other side of its road, a bit above, a bit below
         const base = e.classList.contains('leaflet-tooltip-left') ? -6 : 6, flip = base < 0 ? r.width + 32 : -r.width - 32, h = r.height + 6;   // Leaflet's own margin ±6px
         const ok = [[flip, 0], [0, -h], [0, h], [flip, -h], [flip, h]].some(([dx, dy]) => {
@@ -4907,9 +4953,9 @@
       e.classList.add('mk-off');
     });
   }
-  function declutterSoon(m) {
+  function declutterSoon(m, ms) {
     clearTimeout(m.dcT);
-    m.dcT = setTimeout(() => declutter(m), 60);
+    m.dcT = setTimeout(() => declutter(m), ms || 60);
   }
   /** zoom to where most of it is: a few far places (Bangalore, Gujarat) stay a zoom-out away */
   function mapFit(m, pts, key, trim) {
@@ -5086,7 +5132,7 @@
   function gpRing(m) {
     const g = S.gps.by[m.gp.no], L = window.L;
     m.ring.clearLayers();
-    const mk = m.vmk && m.vmk[m.gp.no], own = mk && mk.options.vs.length === 1 && m.trucks.hasLayer(mk);   // its marker shows the lorry already
+    const mk = m.vmk && m.vmk[m.gp.no], own = mk && mk.options.vs.length === 1 && mk._icon && m.trucks.hasLayer(mk);   // its marker shows the lorry already
     if (g && m.gp.mode === 'info') m.ring.addLayer(L.marker(g.ll, { interactive: false, keyboard: false, zIndexOffset: 1500, icon: L.divIcon({ className: 'mk tk', iconSize: null, html: '<i class="tk-ring"></i>' + (own ? '' : topNow(g)) }) }));
   }
   /** "17 min 43 s" it has been standing / moving */

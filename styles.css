@@ -1576,12 +1576,11 @@ body.map-full .view { animation: none; transform: none; }   /* a transformed par
 .mp-note { margin: 8px 2px 0; line-height: 1.45; }
 .mp-map .mk { background: none; border: 0; }
 .mk-in { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); white-space: nowrap; cursor: pointer; }
-/* one truck: a small lorry with its number; more: a pill with one count per status, in the status colours */
+/* under the lorry — one truck: its number; more: a pill with one count per status, in the status colours */
 .mk-one {
-  display: flex; align-items: center; gap: 4px; padding: 3px 9px 3px 5px; border-radius: 999px; background: #fff; color: var(--c);
+  display: flex; align-items: center; gap: 4px; padding: 2px 8px 2px 9px; border-radius: 999px; background: #fff; color: var(--c);
   border: 1px solid rgba(16, 24, 40, .08); box-shadow: inset 3px 0 0 var(--c), 0 4px 12px rgba(16, 24, 40, .2); transition: transform .15s;
 }
-.mk-one .truck { width: 24px; height: 14px; }
 .mk-one span { font: 700 11px/14px var(--font); color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: .2px; }
 .mk-pill {
   display: inline-flex; gap: 3px; padding: 3px; border-radius: 999px; background: #fff;
@@ -1604,8 +1603,7 @@ body.map-full .view { animation: none; transform: none; }   /* a transformed par
   transform: rotate(45deg); border-right: 1px solid rgba(16, 24, 40, .08); border-bottom: 1px solid rgba(16, 24, 40, .08); border-radius: 0 0 3px 0;
 }
 .mk-card.moved::after { display: none; }   /* moved aside to clear another card: no longer over its place */
-.mp-map.mp-close .mk-grp { transform: translate(-50%, calc(-100% - 10px)); }
-.mp-map.mp-close .mk-grp .mk-sum { display: none; }
+.mp-map.mp-close .mk-grp:not(.mk-many) .mk-sum { display: none; }
 .mp-map.mp-close .mk-grp .mk-card { display: block; }
 .mk-card-h {
   display: flex; align-items: center; gap: 5px; padding: 6px 8px 5px; border-bottom: 1px solid #eef0f5;
@@ -1717,14 +1715,21 @@ body.map-full .view { animation: none; transform: none; }   /* a transformed par
 .p-rib { fill: none; stroke: rgba(0, 0, 0, .22); stroke-width: .9; }
 .p-shine { fill: rgba(255, 255, 255, .38); }
 .mk-top { position: absolute; left: 0; top: 0; width: 12px; height: 27.6px; transform: translate(-50%, -50%) rotate(var(--r)); pointer-events: none; }
-.mk-top.tight { display: none; }
-.mp-close .mk-top.tight { display: block; }
+/* the lorry stands on the very spot; its number / counts under it, zoomed in its card over it */
+.mp-map .mk-grp { transform: translate(-50%, 14px); }
 .mp-near .mk-top { width: 14px; height: 32.2px; }
-.mp-map .mk-top.big { width: 15px; height: 34.5px; }
-@media (max-width: 760px) { .mp-map:not(.mp-near) .mk-top:not(.big) { width: 9px; height: 20.7px; } }
-.mp-map .mk-now { width: 17px; height: 39px; display: none; }
-.mp-map.mp-close .mk-now { display: block; }
-.mp-map.mp-close .mk-now + .mk-grp { transform: translate(-50%, calc(-100% - 25px)); }   /* its card over it, not on it */
+.mp-near .mk-grp { transform: translate(-50%, 17px); }
+.mp-close .mk-top { width: 17px; height: 39px; }
+.mp-map.mp-close .mk-grp { transform: translate(-50%, calc(-100% - 25px)); }
+.mp-map.mp-close .mk-grp.mk-many { transform: translate(-50%, 21px); }
+/* a sign over a spot where a lorry stands: a little higher, clear of it */
+.mk-in.mk-tag.on-top, .mk-in.mk-hub.on-top, .mk-in.mk-office.on-top { transform: translate(-50%, calc(-100% - 21px)); }
+.mk-pinw.on-top { transform: translate(-50%, calc(-100% - 20px)); }
+.mp-close .mk-in.mk-tag.on-top, .mp-close .mk-in.mk-hub.on-top, .mp-close .mk-in.mk-office.on-top { transform: translate(-50%, calc(-100% - 27px)); }
+@media (max-width: 760px) {
+  .mp-map:not(.mp-near) .mk-top { width: 10px; height: 23px; }
+  .mp-map:not(.mp-near) .mk-grp { transform: translate(-50%, 12px); }
+}
 /* the window over a place / truck group */
 .mp-pop .leaflet-popup-content-wrapper { border-radius: 12px; padding: 0; }
 .mp-pop .leaflet-popup-content { margin: 10px 12px; font: 13px/1.35 var(--font); min-width: 220px; }
@@ -1761,7 +1766,7 @@ body.map-full .view { animation: none; transform: none; }   /* a transformed par
 .mp-map .leaflet-tooltip.mp-eta-tip { padding: 0; border: 0; border-radius: 8px; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); background: #fff; }
 .mp-map .leaflet-tooltip.mp-eta-tip.mk-flip::before { display: none; }   /* moved to the other side of its road */
 .mp-eta { display: flex; align-items: center; gap: 7px; padding: 5px 10px 5px 7px; --c: #1a73e8; }
-.mp-eta .truck { width: 26px; height: 16px; }
+.mp-eta .ico { flex: none; width: 17px; height: 17px; color: var(--c); }
 .mp-eta div { display: grid; line-height: 1.15; }
 .mp-eta b { font: 700 13px var(--font); color: #188038; }
 .mp-eta small { font-size: 11.5px; color: #5f6368; }

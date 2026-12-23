@@ -28,19 +28,19 @@ window.VPT_PLACES = {
   "BILASPUR": [22.0797, 82.1409], "MUNGELI": [22.0661, 81.6874], "JANJGIR": [22.0091, 82.5789], "CHAMPA": [22.0308, 82.6460],
   "KORBA": [22.3595, 82.7501], "RAIGARH": [21.8974, 83.3950], "TAMNAR": [22.0902, 83.4410],
   "DHARAMJAIGARH": [22.4596, 83.2089], "DHARAMRAJGARH": [22.4596, 83.2089],
-  "KANKER": [20.2693, 81.4932], "CHARAMA": [20.4930, 81.3663], "BHANUPRATAPPUR": [20.3101, 81.0717], "BHANUPRATAPUR": [20.3101, 81.0717], "ANTAGARH": [20.0990, 81.1581],
+  "KANKER": [20.2693, 81.4932], "CHARAMA": [20.4930, 81.3663], "BHANUPRATAPPUR": [20.3101, 81.0717], "BHANUPRATAPUR": [20.3101, 81.0717], "BHANNUPRATAPPUR": [20.3101, 81.0717], "ANTAGARH": [20.0990, 81.1581],
   "KESKAL": [20.0827, 81.5876], "KESHKAL": [20.0827, 81.5876], "KONDAGAON": [19.5886, 81.6629], "NARAYANPUR": [19.7167, 81.2500],
   "JAGDALPUR": [19.0871, 82.0236], "BASTAR": [19.1191, 81.8292], "DANTEWADA": [18.8999, 81.3504],
   "BACHELI": [18.7039, 81.2387], "KIRANDUL": [18.6389, 81.2599], "SUKMA": [18.3900, 81.6600], "BIJAPUR": [18.7936, 80.8159],
 
   // ---- Maharashtra
   "NAGPUR": [21.1498, 79.0821], "HINGNA": [21.0752, 78.9684], "BUTTIBORI": [20.9282, 79.0071], "BUTIBORI": [20.9282, 79.0071],
-  "KAMPTEE": [21.2171, 79.1964], "KHAPERKHEDA": [21.2830, 79.1100], "UMRED": [20.8485, 79.2305],
+  "KAMPTEE": [21.2171, 79.1964], "KAMTEE": [21.2171, 79.1964], "KHAPERKHEDA": [21.2830, 79.1100], "UMRED": [20.8485, 79.2305],
   "BHANDARA": [21.1667, 79.6500], "PAUNI": [20.7926, 79.6360], "TUMSAR": [21.3820, 79.7500], "BHANDARA STM": [21.1667, 79.6500], "SAKOLI": [21.0833, 79.9833], "ALEBEDAR": [21.1229, 80.0071],
   "TIRORA": [21.4066, 79.9287], "TIRODA": [21.4066, 79.9287], "GONDIA": [21.4552, 80.1963], "DEORI": [21.0700, 80.3700], "AMGAON": [21.3667, 80.3833],
   "WARDHA": [20.7453, 78.6022], "WANI": [20.0574, 78.9565], "WARORA": [20.2343, 79.0028], "YAVATMAL": [20.3888, 78.1204],
   "AMRAVATI": [20.9320, 77.7523], "AMRAWATI": [20.9320, 77.7523], "AKOLA": [20.7002, 77.0082],
-  "CHANDRAPUR": [19.9615, 79.2961], "GOPANI": [20.0113, 79.1894], "PALI": [19.9615, 79.2961],   // GOPANI = Gopani Iron & Power, Tadali; PALI (approx): a village in Chandrapur district (office, 18 Dec 2026), exact spot not known
+  "CHANDRAPUR": [19.9615, 79.2961], "CHADRAPUR": [19.9615, 79.2961], "GOPANI": [20.0113, 79.1894], "PALI": [19.9615, 79.2961],   // GOPANI = Gopani Iron & Power, Tadali; PALI (approx): a village in Chandrapur district (office, 18 Dec 2026), exact spot not known
   "BALLARPUR": [19.8568, 79.3480], "RAJURA": [19.7793, 79.3657], "GHUGHUS": [19.9434, 79.1200],
   "KORPANA": [19.7406, 78.9894], "GADCHANDUR": [19.7359, 79.1746], "GONDPIPRI": [19.7175, 79.6867], "AKSAPUR": [19.7551, 79.6250],
   "MUL": [20.0651, 79.6767], "BHEJGAON": [19.9889, 79.6887], "GUNJEWAHI": [20.2563, 79.8055], "SINDEWAHI": [20.2800, 79.6600],
@@ -70,7 +70,7 @@ window.VPT_PLACES = {
   "SRIKAKULAM": [18.2949, 83.8939], "KAKINADA": [16.9437, 82.2351], "RAJAHMUNDRY": [17.0050, 81.7805], "VIJAYAWADA": [16.5115, 80.6160],
 
   // ---- Odisha
-  "KORAPUT": [18.8135, 82.7123], "KORAPUR": [18.8135, 82.7123], "JEYPORE": [18.8813, 82.5528], "JAYPUR": [18.8813, 82.5528], "SUNKI": [18.5010, 83.0478], "SIMILIGUDA": [18.6752, 82.8589],
+  "KORAPUT": [18.8135, 82.7123], "KORAUT": [18.8135, 82.7123], "KORAPUR": [18.8135, 82.7123], "JEYPORE": [18.8813, 82.5528], "JAYPUR": [18.8813, 82.5528], "SUNKI": [18.5010, 83.0478], "SIMILIGUDA": [18.6752, 82.8589],
   "POTTANGI": [18.5648, 82.9652],
   "RAYAGADA": [19.1712, 83.4163], "BHAWANIPATNA": [19.9105, 83.1678], "NUAPADA": [20.8167, 82.5333], "KHARIAR": [20.2701, 82.7479],
   "BARGARH": [21.3333, 83.6167], "SAMBALPUR ODISHA": [21.4669, 83.9812], "JHARSUGUDA": [21.8554, 84.0062], "SUNDARGARH": [22.1167, 84.0333],
@@ -102,8 +102,15 @@ window.VPT_PLACES = {
   "SHIVAY MOTORS": [21.6567, 82.1601],                           // Baloda Bazar
   "TILAI": [21.0971, 81.0302],                                   // (approx) Gathula, Rajnandgaon
   "TOLAGAON": [21.0505, 80.8695],                                // (approx) Dongargaon, Rajnandgaon
-  "BHARITOLA": [20.3747, 80.7252],                               // (approx) Manpur
+  "BHARITOLA": [20.3747, 80.7252], "BARITOLA": [20.3747, 80.7252],                               // (approx) Manpur
   "CHOTEDONGER": [19.4579, 81.3364], "CHOTTE DONGAR": [19.4579, 81.3364],   // = Chhotedongar, Narayanpur (Google Maps, 18 Dec 2026) — same point as CHHOTE DONGAR
+  "RAMABHADRAPURAM": [18.4971, 83.2794], "RAMABHADRAMPURAM": [18.4971, 83.2794],   // Salur – Vizianagaram road (Andhra)
+  "KAMTHA": [21.5172, 80.3066],                                  // Gondia (Maharashtra)
+  "KAPSI": [21.1447, 79.1812], "KAPSI NAGPUR": [21.1447, 79.1812],   // Kapsi Khurd, Nagpur (JK Lakshmi → Kapsi goes over Deori)
+  "KAPSEE": [20.0908, 80.6770],                                  // Kapsi, Pakhanjur (Kanker): taken for "KAPSI" on a route over there
+  "MAUDA": [21.1438, 79.3956], "MOUDA": [21.1438, 79.3956], "MAUDI": [21.1438, 79.3956],   // NH53 before Nagpur
+  "NAGRI": [20.3436, 81.9572],                                   // Dhamtari
+  "BERLA": [21.5245, 81.4785], "KASDOL": [21.6194, 82.4271], "HATHBANDH": [21.6274, 81.8461],
   "OFFICE": [21.0914, 80.9726],                                  // the office: Daman Mandeep Roadlines, NH53 just past the Rajnandgaon bypass (Google Maps)
   "DM AGRO": [21.0748, 80.9543], "DM ARGO": [21.0748, 80.9543],  // Banhardi, Rajnandgaon (plus code 3XF3+WP, PIN 491441)
   "KHAPSHI": [16.9364, 74.0181]                                  // Kapshi, Shahuwadi, Kolhapur (Maharashtra)
