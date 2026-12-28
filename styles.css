@@ -1348,6 +1348,7 @@ button.r-lane-h:hover, .r-lane.on button.r-lane-h { background: #fff; box-shadow
   .pc-opts .out-btns { width: 100%; display: grid; grid-template-columns: 1.4fr 1fr 1fr; }
   .pc-opts .out-btns .btn { width: 100%; padding: 10px 8px; }
   .pc-opts .out-btns #xlsAllBtn { grid-column: span 2; }
+  .pc-opts .out-btns #printAllBtn { grid-column: 1 / -1; order: 1; }   /* phones: a line of its own, last */
 }
 
 /* Caller wise = the sheet's "printf" tab: Roboto, centred, black grid, coloured block headings */
@@ -1467,8 +1468,8 @@ table.tun .prog { cursor: pointer; }
     border: 1px solid var(--line); background: var(--card); border-radius: 999px;
   }
   .seg button.on { background: var(--navy); border-color: var(--navy); color: #fff; box-shadow: none; }
-  #repSeg { display: grid; grid-template-columns: repeat(3, 1fr); }   /* Print: its six reports all in sight, 3 + 3 */
-  #repSeg button { padding: 7px 4px; justify-content: center; text-align: center; }
+  #repSeg { display: grid; grid-template-columns: repeat(4, 1fr); }   /* Print: its seven reports all in sight, 4 + 3 */
+  #repSeg button { padding: 7px 2px; justify-content: center; text-align: center; }
   .prog-head { gap: 8px; }
   .hint { font-size: 12px; margin: 6px 2px 10px; }
   .search input { padding: 9px 0; }
@@ -1545,6 +1546,8 @@ table.tun .prog { cursor: pointer; }
   .top, .bottom-nav, .banner, .toast, .overlay, .print-controls,
   #view-board, #view-programs { display: none !important; }
   main { padding: 0; max-width: none; }
+  /* nothing but the pages: the "Install the app" strip was printed over page 1 and pushed out an empty 2nd sheet (v127) */
+  body > *:not(main), main > *:not(#view-print), #view-print > *:not(#printArea) { display: none !important; }
   #view-print { display: block !important; animation: none; }
   .print-area, .print-area.scaled { overflow: visible; padding: 0; }
   .pages { zoom: 1 !important; transform: none !important; width: auto !important; margin: 0 !important; }

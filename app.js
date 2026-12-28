@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v126';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v127';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -135,6 +135,7 @@
     if (m[1].length === 4) return m[1] + '-' + pad(+m[2]) + '-' + pad(+m[3]);
     const y = +m[3] < 100 ? 2000 + +m[3] : +m[3];
     const a = +m[1], b = +m[2];
+    if (dmy ? +b > 12 && +a <= 12 : +a > 12 && +b <= 12) dmy = !dmy;   // one date written the other way round: there is no month 28
     return dmy ? y + '-' + pad(b) + '-' + pad(a) : y + '-' + pad(a) + '-' + pad(b);
   }
   /** "4:27:49 PM" → minutes after midnight */
@@ -219,9 +220,11 @@
       Object.keys(map).forEach(k => { if (k !== 'vno') v[k] = get(k); });
       rows.push(v);
     }
-    // date order: any first part > 12 means D/M/Y
-    const dmy = dateOrder ? dateOrder === 'DMY'
-      : rows.some(v => { const m = String(v.date || '').match(/^(\d{1,2})[\/\-.]/); return m && +m[1] > 12; });
+    // date order: a first part > 12 means D/M/Y, a second one M/D/Y — what most rows say (one date typed as text the
+    // other way round in the sheet's copy made every date wrong: "12 undefined", 28 Dec 2026)
+    let nD = 0, nM = 0;
+    if (!dateOrder) rows.forEach(v => { const m = String(v.date || '').match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.]/); if (m && +m[1] > 12) nD++; else if (m && +m[2] > 12) nM++; });
+    const dmy = dateOrder ? dateOrder === 'DMY' : nD > nM;
     const seen = {}, out = [], dateCount = {};
     rows.forEach(v => {
       enrich(v, dmy);
@@ -2320,7 +2323,10 @@
       hint: 'Same as the sheet’s “2D R&H”, “2D U&N” and “2D L&R” tabs (read live from the sheet), one after the other — all callers.' },
     // Dhan Trips (v126): only the sheet's "DHAN TRIPS" tab — the DHAN MARKFED trips of all callers, one list
     dhan: { name: 'Dhan Trips', cats: [], orient: 'portrait', cols: 1, sheetOnly: true,
-      hint: 'Same as the sheet’s “DHAN TRIPS” tab (read live from the sheet): Unloading, Loading, Running and Empty Running of the DHAN MARKFED trips — all callers. A Next Load the sheet leaves blank shows the program given on this website.' }
+      hint: 'Same as the sheet’s “DHAN TRIPS” tab (read live from the sheet): Unloading, Loading, Running and Empty Running of the DHAN MARKFED trips — all callers. A Next Load the sheet leaves blank shows the program given on this website.' },
+    // All (v127): every sheet tab above one after the other, always portrait — "All → Print" prints it with one click
+    all: { name: 'All', cats: [], orient: 'portrait', cols: 1, sheetOnly: true, portrait: true,
+      hint: 'U&N, L&R, R&H, 2Days and Dhan Trips one after the other, all callers, always portrait.' }
   };
 
   function placeKey(v) {
@@ -2416,7 +2422,7 @@
       names.map(n => '<option value="' + esc(n) + '"' + (P.caller === n ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
     $('#repCaller').disabled = !!rep.sheetOnly;   // 2Days / Dhan Trips: the sheet's tabs are for all callers
     if (rep.sheetOnly) $('#repCaller').value = '';
-    $('#repOrient').value = P.orient; $('#repCols').value = P.cols;
+    $('#repOrient').value = rep.portrait ? 'portrait' : P.orient; $('#repOrient').disabled = !!rep.portrait; $('#repCols').value = P.cols;
     $('#repHint').textContent = rep.hint;
     renderPsel();
     const area = $('#printArea');
@@ -2488,11 +2494,11 @@
     tunStatus();
     $('#repCols').disabled = true;
     $('#clearProgBtn').hidden = true;
-    const o = PO === 'auto' ? 'portrait' : PO;
+    const o = PO === 'auto' || REPORTS[S.print.rep].portrait ? 'portrait' : PO;
     const secs = reps.filter(r => tabOf(r).grid).map(r => {
-      const sp = SHEET_PRINTS[r], g = tabOf(r).grid;
-      return '<div class="psec" data-sec="' + r + '" data-title="' + esc(sp.tab) + '"' + (sp.kind === 'lr' ? ' data-same="1"' : '') + '>' +
-        (sp.kind === 'un' ? tunPageHtml(g, o, sp.page, sp.opt) : sheetPagesHtml(r, g, o)) + '</div>';
+      const sp = SHEET_PRINTS[r], g = tabOf(r).grid, kind = sp.kind || r;   // (All: U&N / L&R / R&H are their own kind)
+      return '<div class="psec" data-sec="' + r + '" data-title="' + esc(sp.tab) + '"' + (kind === 'lr' ? ' data-same="1"' : '') + '>' +
+        (kind === 'un' ? tunPageHtml(g, o, sp.page, sp.opt) : sheetPagesHtml(r, g, o)) + '</div>';
     });
     if (!secs.length) {
       const bad = reps.some(r => (tabOf(r).errs || []).length);
@@ -2500,7 +2506,7 @@
       return;
     }
     area.innerHTML = '<div class="pages">' + secs.join('') + '</div>';
-    $$('.psec', area).forEach(sec => { sec._tun = SHEET_PRINTS[sec.dataset.sec].kind === 'un' ? sec.innerHTML : null; });   // laid out by tunPaginate
+    $$('.psec', area).forEach(sec => { sec._tun = (SHEET_PRINTS[sec.dataset.sec].kind || sec.dataset.sec) === 'un' ? sec.innerHTML : null; });   // laid out by tunPaginate
     setPageSize(o);
     fitPages();
   }
@@ -2624,7 +2630,7 @@
       opt: { cls: 'dhan', four: true, w: [14, 23.6, 12.6, 18.2, 6.9, 17.2, 7.5] } }
   };
   const D2_TABS = ['d2rh', 'd2un', 'd2lr'];   // the 2Days print, in the sheet's order
-  const ONLY_TABS = { d2: D2_TABS, dhan: ['dhan'] };   // the reports that are nothing but sheet tabs (sheetOnly)
+  const ONLY_TABS = { d2: D2_TABS, dhan: ['dhan'], all: ['un', 'lr', 'rh'].concat(D2_TABS, ['dhan']) };   // the reports that are nothing but sheet tabs (sheetOnly)
   S.tabs = {};   // report → { grid, at, via, errs, busy } of its sheet tab
   // v126: a tab as last read on this device (up to 15 minutes ago) is shown at once while it is read again: while the
   // sheet is being worked on Google can take 10–25 s to give a tab
@@ -2633,7 +2639,7 @@
   const tabOf = rep => (S.tabs[rep] = S.tabs[rep] || Object.assign({ grid: null, at: 0, readAt: 0 }, tabKept(rep)));
   /** the report on the Print tab now when it comes from a sheet tab (all callers), else '' */
   const tabRep = () => (S.view === 'print' && !S.print.caller && SHEET_PRINTS[S.print.rep] && SHEET_PRINTS[S.print.rep].gid() ? S.print.rep : '');
-  /** every sheet tab the Print tab shows now: one (U&N / L&R / R&H for all callers), the three 2D tabs (2Days), Dhan Trips, or none */
+  /** every sheet tab the Print tab shows now: one (U&N / L&R / R&H for all callers), the three 2D tabs (2Days), Dhan Trips, all of them (All), or none */
   const tabReps = () => (S.view !== 'print' ? [] : ONLY_TABS[S.print.rep] ? ONLY_TABS[S.print.rep].filter(r => SHEET_PRINTS[r].gid()) : tabRep() ? [tabRep()] : []);
   async function loadTun(rep) {
     const sp = SHEET_PRINTS[rep], t = tabOf(rep), gidv = sp && sp.gid();
@@ -2876,7 +2882,7 @@
   function tunPaginate(pagesEl) {
     if (!pagesEl._tun) return;
     pagesEl.innerHTML = pagesEl._tun;   // start again from the pages as built (fonts may have loaded since)
-    const top = Number($('.page', pagesEl).dataset.maxfs) || 15, c = S.tunFs;
+    const top = Number($('.page', pagesEl).dataset.maxfs) || 15, sec = pagesEl.dataset.sec || '', c = (S.tunFs = S.tunFs || {})[sec];   // (All has three such parts)
     // the same pages as last time (a refresh with nothing changed): the size found then, one layout instead of ~9
     if (c && c.html === pagesEl._tun && tunLay(pagesEl, c.fs) <= c.n) return;
     const n = Math.max($$('.page', pagesEl).length, tunLay(pagesEl, TUN_LOW) % 100);   // the fewest pages at 11px
@@ -2887,7 +2893,7 @@
       fs = lo / 4;
       tunLay(pagesEl, fs);
     }
-    S.tunFs = { html: pagesEl._tun, fs: fs, n: n };
+    S.tunFs[sec] = { html: pagesEl._tun, fs: fs, n: n };
   }
   /** lays the U&N pages out again at text size fs: each page filled, what does not fit moved on; returns the pages used
    *  (+100 when a word is wider than its cell at this size) */
@@ -3043,7 +3049,7 @@
     $$('.out-btns .btn').forEach(b => { b.disabled = true; });
     try {
       loadPrintFont();
-      const rep = { caller: 'Caller-wise', un: 'U-N', lr: 'L-R', rh: 'R-H', d2: '2Days', dhan: 'Dhan-Trips' }[S.print.rep] || 'Print';
+      const rep = { caller: 'Caller-wise', un: 'U-N', lr: 'L-R', rh: 'R-H', d2: '2Days', dhan: 'Dhan-Trips', all: 'All' }[S.print.rep] || 'Print';
       const d = S.dataDate || todayKey(), date = d.slice(8, 10) + '-' + d.slice(5, 7) + '-' + d.slice(0, 4);
       const imgs = await pageImages((i, n) => { label.textContent = n > 1 ? i + '/' + n : '…'; });
       if (kind === 'jpg') {
@@ -3078,7 +3084,7 @@
   /* ---------------- Excel: the print as it is laid out on the screen — each cell's text, colour, bold, size, border,
    * the merged cells, column widths and row heights — read from the pages. "All → Excel": Caller wise (a sheet per
    * caller), U&N, L&R, R&H, 2Days (2D R&H, 2D U&N, 2D L&R) and Dhan Trips of all callers in one file. A4, one page wide when printed from Excel. ---------------- */
-  const XL_NAME = { caller: 'Caller wise', un: 'U&N', lr: 'L&R', rh: 'R&H', d2: '2Days', dhan: 'Dhan Trips' };
+  const XL_NAME = { caller: 'Caller wise', un: 'U&N', lr: 'L&R', rh: 'R&H', d2: '2Days', dhan: 'Dhan Trips', all: 'All' };
   const argb = c => {
     const m = String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
     if (!m || (m[4] != null && +m[4] < 0.05)) return '';
@@ -3169,6 +3175,39 @@
     if (!SHEET_PRINTS[rep].gid() || (t.grid && Date.now() - t.at < 60000)) return;
     if (!t.busy) { t.at = 0; await loadTun(rep); }
     for (let i = 0; t.busy && i < 180; i++) await new Promise(r => setTimeout(r, 250));   // (up to 45 s: the sheet can be slow)
+  }
+  /** "All → Print": U&N, L&R, R&H, 2Days and Dhan Trips read fresh from the sheet, laid out one after the other in
+   *  portrait (the report "All") and handed to the printer in one go. The screen stays on "All": a phone still needs
+   *  the pages after window.print() has returned */
+  async function printAll() {
+    if (S.exporting) return;
+    S.exporting = true;
+    const btn = $('#printAllBtn'), label = $('span', btn), was = label.textContent;
+    $$('.out-btns .btn').forEach(b => { b.disabled = true; });
+    let go = false;
+    try {
+      label.textContent = 'Sheet…';
+      const reps = ONLY_TABS.all.filter(r => SHEET_PRINTS[r].gid());
+      await Promise.all(reps.map(tabReady));
+      const left = reps.filter(r => !tabOf(r).grid).map(r => '“' + SHEET_PRINTS[r].tab + '”');
+      if (left.length === reps.length) throw new Error('The Google Sheet could not be read — try again');
+      if (left.length && !confirm(left.join(', ') + ' could not be read from the sheet.\nPrint the others?')) return;
+      label.textContent = 'Print…';
+      S.print.rep = 'all';
+      if (S.view !== 'print') setView('print'); else renderPrint();
+      if (document.fonts && document.fonts.ready) { await document.fonts.ready; renderPrint(); }   // laid out again once the font is in
+      go = true;
+    } catch (e) {
+      toast((e && e.message) || 'Could not print', true);
+    } finally {
+      label.textContent = was;
+      $$('.out-btns .btn').forEach(b => { b.disabled = false; });
+      S.exporting = false;
+    }
+    if (go) {
+      toast('All → Print: ' + $$('#printArea .page').length + ' pages');
+      setTimeout(() => window.print(), 80);
+    }
   }
   async function exportExcel(all) {
     if (S.exporting) return;
@@ -7045,6 +7084,7 @@
     $('#jpgBtn').addEventListener('click', () => downloadOut('jpg'));
     $('#xlsBtn').addEventListener('click', () => exportExcel(false));
     $('#xlsAllBtn').addEventListener('click', () => exportExcel(true));
+    $('#printAllBtn').addEventListener('click', printAll);
     window.addEventListener('beforeprint', () => { if (S.view !== 'print') setView('print'); });
     let rt = null;
     window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (S.view === 'print') scalePreview(); }, 150); });
