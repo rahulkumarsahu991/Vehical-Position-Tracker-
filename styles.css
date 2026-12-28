@@ -1395,6 +1395,7 @@ table.tun .tun-hd { background: #2d77b7; color: #fff; }
 /* R&H: Repair yellow, Emergency navy (the other blocks orange), as in the sheet */
 table.tun .tun-rep { background: #fcc202; font-weight: 700; }
 table.tun .tun-emg { background: #1f395f; color: #fff; font-weight: 700; }
+table.tun.dhan .tun-top td { background: #385f8f; color: #fff; }   /* Dhan Trips: the date line white on blue, as that tab shows it */
 table.tun .tun-title { font-size: 1.08em; }   /* R&H "Vehicle Under Repair at Office": a title across Vehicle → Reason */
 table.tun .tun-ofc { background: #ffff00; font-weight: 700; }   /* 2D R&H "Vehicle Under Repair at Office (7)": bright yellow, its own cell only */
 table.tun .ok { color: #15803d; font-weight: 700; }
@@ -1466,6 +1467,8 @@ table.tun .prog { cursor: pointer; }
     border: 1px solid var(--line); background: var(--card); border-radius: 999px;
   }
   .seg button.on { background: var(--navy); border-color: var(--navy); color: #fff; box-shadow: none; }
+  #repSeg { display: grid; grid-template-columns: repeat(3, 1fr); }   /* Print: its six reports all in sight, 3 + 3 */
+  #repSeg button { padding: 7px 4px; justify-content: center; text-align: center; }
   .prog-head { gap: 8px; }
   .hint { font-size: 12px; margin: 6px 2px 10px; }
   .search input { padding: 9px 0; }

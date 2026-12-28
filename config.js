@@ -32,6 +32,7 @@ window.VPT_CONFIG = {
   D2_RH_GID: "466345283",   // "2D R&H" tab
   D2_UN_GID: "849036597",   // "2D U&N" tab
   D2_LR_GID: "859390603",   // "2D L&R" tab
+  DHAN_GID: "49718785",     // "DHAN  TRIPS" tab: the "Dhan Trips" print (v126), all callers
 
   // "Pending calls" button: caller-wise calls from the Dashboard tab of the (new) Fleet sheet — its published CSV first
   CALLS_PUB_CSV: "https://docs.google.com/spreadsheets/d/e/2PACX-1vRJU8dbfeCb4mF_--EAIhxkzp7ar8WfPDhGuk3HN_jhTiIE21GxLvJl9UIt1kC0rCyr2JANQKuJeczv/pub?gid=1316490922&single=true&output=csv",
