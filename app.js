@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v127';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v128';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -97,7 +97,7 @@
     rq: '', rcat: '', // route view: search, one status only
     hmode: 'load', hub: '', hubAll: {}, // hub analyzer: loading / unloading point, which hub, sides showing every place
     rmode: store.get('vpt_rmode', 'road'), hview: store.get('vpt_hview', 'flow'), // route: road / map · hub: flow / map
-    btab: 'all', gfil: '',   // Board: every vehicle / only those with live GPS, and there: moving · standing · old · far ('' = all)
+    btab: 'all', gfil: '',   // Board: every vehicle / 'dhan' only Item "DHAN MARKFED" / 'gps' only those with live GPS, and there: moving · standing · old · far ('' = all)
     hstat: '', hstatShut: !!store.get('vpt_hstat_shut', /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)), hscope: store.get('vpt_hscope', 'all'),   // hub map's status box: status picked · folded (a phone starts with it folded, as the Route map) · all trucks / this hub
     rpick: '', rplace: '', // on the map: the route chosen, or the loading / unloading point whose routes light up ('' = all)
     drafts: {}, editing: {}, two: {},   // two: a vehicle whose program box shows a 2nd program row
@@ -814,7 +814,7 @@
       '</article>';
   }
 
-  function callerChipsHtml(only) {   // only: count just these vehicles (the Board's Live GPS tab)
+  function callerChipsHtml(only) {   // only: count just these vehicles (the Board's Dhan Trips tab)
     const all = only || S.vehicles.filter(v => v.cat !== 'sold');
     const count = {};
     all.forEach(v => { count[v.callerName] = (count[v.callerName] || 0) + 1; });
@@ -832,7 +832,7 @@
     if (editingNow()) { S.pending = true; return; }
     S.pending = false;
     const chips = callerChipsHtml();
-    $('#callerChips').innerHTML = chips;
+    $('#callerChips').innerHTML = S.btab === 'dhan' ? callerChipsHtml(dhanVehicles()) : chips;
     $('#callerChips2').innerHTML = chips;
     $('#callerChips3').innerHTML = chips;
     renderBadges();
@@ -869,7 +869,7 @@
   function renderFilters() {
     const f = S.f;
     $('#catChips').innerHTML = CATS.map(c => '<button type="button" class="chip' + (f.cats.has(c.key) ? ' on' : '') + '" data-cat="' + c.key + '" style="--c:' + c.color + '"><span class="sw"></span>' + esc(c.label) + '</button>').join('');
-    const scope = S.vehicles.filter(v => v.cat !== 'sold' && (!f.caller || v.callerName === f.caller));
+    const scope = S.vehicles.filter(v => v.cat !== 'sold' && (!f.caller || v.callerName === f.caller) && (S.btab !== 'dhan' || isDhan(v)));
     const locCount = {}, itemCount = {};
     scope.forEach(v => { if (v.where) locCount[v.where] = (locCount[v.where] || 0) + 1; if (v.item) itemCount[v.item] = (itemCount[v.item] || 0) + 1; });
     const opt = (obj, sel, all) => '<option value="">' + all + '</option>' + Object.keys(obj).sort().map(k => '<option value="' + esc(k) + '"' + (k === sel ? ' selected' : '') + '>' + esc(k) + ' (' + obj[k] + ')</option>').join('') +
@@ -884,15 +884,18 @@
 
   /** Live GPS: the page is as high as the screen, the map takes all the room that is left; nothing under it */
   const gpsFit = () => document.body.classList.toggle('gps-fit', S.view === 'board' && $('#view-board').classList.contains('is-gps'));
+  /** Board → "Dhan Trips" (v128): the vehicles whose Item in the Calling Sheet is DHAN MARKFED — what the sheet's own DHAN TRIPS tab lists */
+  const isDhan = v => /dhan\s*mark\s*fed/i.test(v.item || '');
+  const dhanVehicles = () => S.vehicles.filter(v => v.cat !== 'sold' && isDhan(v));
   function renderBoard() {
-    const gps = boardTabs();
+    const gps = boardTabs(), dhan = S.btab === 'dhan';
     $('#view-board').classList.toggle('is-gps', gps);
     gpsFit();
     $('#gpsMapWrap').hidden = !gps || !S.gps.at;
     if (gps) { renderGpsBoard(); return; }
     // nothing changed since the last drawing → keep it (switching tabs stays instant on slow phones)
     const f = S.f;
-    const key = [S.ver, f.caller, f.q, [...f.cats].join(), f.loc, f.item, f.prog, [...f.flags].join(), S.group,
+    const key = [S.ver, dhan ? 'dhan' : '', f.caller, f.q, [...f.cats].join(), f.loc, f.item, f.prog, [...f.flags].join(), S.group,
       S.sort.key, S.sort.dir, S.vehicles.length || S.loading, S.sheetError, S.user].join('|');
     if (key === S.boardKey) return;
     S.boardKey = key;
@@ -907,14 +910,14 @@
         : '<div class="empty"><b>No vehicles loaded</b>' + esc(S.sheetError || 'The Calling Sheet is empty.') + '</div>';
       return;
     }
-    const base = S.vehicles.filter(v => matches(v, true));
+    const base = S.vehicles.filter(v => (!dhan || isDhan(v)) && matches(v, true));
     const counts = {};
     base.forEach(v => { counts[v.cat] = (counts[v.cat] || 0) + 1; });
-    $('#kpis').innerHTML = '<button type="button" class="kpi total' + (!S.f.cats.size ? ' on' : '') + '" data-kpi="" style="--c:var(--orange)"><span class="k-lbl">Total vehicles</span><span class="k-n">' + base.length + '</span></button>' +
+    $('#kpis').innerHTML = '<button type="button" class="kpi total' + (!S.f.cats.size ? ' on' : '') + '" data-kpi="" style="--c:var(--orange)"><span class="k-lbl">' + (dhan ? 'Dhan Trips' : 'Total vehicles') + '</span><span class="k-n">' + base.length + '</span></button>' +
       CATS.map(c => '<button type="button" class="kpi' + (S.f.cats.has(c.key) ? ' on' : '') + (counts[c.key] ? '' : ' zero') + '" data-kpi="' + c.key + '" style="--c:' + c.color + '"><span class="k-lbl">' + esc(c.label) + '</span><span class="k-n">' + (counts[c.key] || 0) + '</span></button>').join('');
 
     const vs = base.filter(v => !S.f.cats.size || S.f.cats.has(v.cat));
-    const bits = [];
+    const bits = dhan ? ['item <b>Dhan Markfed</b>'] : [];
     if (S.f.caller) bits.push('caller <b>' + esc(S.f.caller) + '</b>');
     if (S.f.cats.size) bits.push([...S.f.cats].map(k => CAT[k].label).join(', '));
     if (S.f.loc) bits.push('at ' + esc(S.f.loc));
@@ -925,6 +928,12 @@
       (S.dataDate ? ' · Calling Sheet <b>' + prettyDate(S.dataDate) + '</b>' : '') +
       (anyFilter ? ' <button type="button" class="btn link sm" data-clear-all>Clear filters</button>' : '');
 
+    if (!vs.length && dhan) {   // nothing here: is it because of the tab? (a vehicle searched for that carries something else)
+      const more = S.vehicles.filter(v => matches(v)).length;
+      list.innerHTML = !dhanVehicles().length ? '<div class="empty"><b>No Dhan Markfed vehicle now</b>No vehicle has DHAN MARKFED in the Item column of the Calling Sheet.</div>'
+        : '<div class="empty"><b>Not in Dhan Trips</b>' + (more ? 'Found ' + more + ' in All vehicles.<br><button type="button" class="btn navy" data-goall>Show in All vehicles</button>' : 'Change the caller, search or filters.') + '</div>';
+      return;
+    }
     if (!vs.length) { list.innerHTML = '<div class="empty"><b>No vehicle matches</b>Change the caller, search or filters.</div>'; return; }
 
     if (S.group === 'table') { list.innerHTML = tableHtml(vs); return; }
@@ -4218,12 +4227,14 @@
   }
   /* ---- Board → "Live GPS": only the vehicles FleetEdge sends, on a map of their own and as cards — where each one is,
    *  how fast, and how far that is from the place the Calling Sheet says ---- */
-  /** "All vehicles" / "Live GPS" over the Board (only once the live GPS is on). Returns: is it the Live GPS one? */
+  /** "All vehicles" / "Dhan Trips" / "Live GPS" (only once the live GPS is on) over the Board. Returns: is it the Live GPS one? */
   function boardTabs() {
     const G = S.gps, el = $('#boardSeg'), gps = G.on && S.btab === 'gps', n = G.at ? Object.keys(G.by).length : G.n;
-    const h = !G.on ? '' : '<button type="button" role="tab" data-btab="all" aria-selected="' + !gps + '"' + (gps ? '' : ' class="on"') + '>All vehicles <span class="n">' + S.vehicles.filter(v => v.cat !== 'sold').length + '</span></button>' +
-      '<button type="button" role="tab" data-btab="gps" aria-selected="' + gps + '"' + (gps ? ' class="on"' : '') + '><i class="gdot"></i>Live GPS' + (n ? ' <span class="n">' + n + '</span>' : '') + '</button>';
-    el.hidden = !G.on;
+    const on = gps ? 'gps' : S.btab === 'dhan' ? 'dhan' : 'all';
+    const tab = (k, html, c) => '<button type="button" role="tab" data-btab="' + k + '" aria-selected="' + (on === k) + '"' + (on === k ? ' class="on"' : '') + '>' + html + (c == null ? '' : ' <span class="n">' + c + '</span>') + '</button>';
+    const h = tab('all', 'All vehicles', S.vehicles.filter(v => v.cat !== 'sold').length) + tab('dhan', 'Dhan Trips', dhanVehicles().length) +
+      (G.on ? tab('gps', '<i class="gdot"></i>Live GPS', n || null) : '');
+    el.hidden = false;
     if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
     return gps;
   }
@@ -6937,8 +6948,9 @@
     });
 
     // board list: open a vehicle, collapse groups, sort table
-    // Board: All vehicles ⇄ Live GPS
-    $('#boardSeg').addEventListener('click', e => { const b = e.target.closest('[data-btab]'); if (b && b.dataset.btab !== S.btab) { S.btab = b.dataset.btab; S.gfil = ''; renderAll(); } });
+    // Board: All vehicles ⇄ Dhan Trips ⇄ Live GPS
+    $('#boardSeg').addEventListener('click', e => { const b = e.target.closest('[data-btab]'); if (b && b.dataset.btab !== S.btab) { S.btab = b.dataset.btab; S.gfil = ''; if (S.btab === 'dhan') S.f.item = ''; renderAll(); } });   // (Dhan Trips is one item already)
+    $('#boardList').addEventListener('click', e => { if (e.target.closest('[data-goall]')) { S.btab = 'all'; renderAll(); } });
     $('#kpis').addEventListener('click', e => { const b = e.target.closest('[data-gfil]'); if (b) { S.gfil = S.gfil === b.dataset.gfil ? '' : b.dataset.gfil; renderBoard(); } });
     $('#resultLine').addEventListener('change', e => { if (e.target.matches('[data-gcaller]')) setCaller(e.target.value); });
     $('#resultLine').addEventListener('click', e => { if (e.target.closest('[data-gclear]')) { S.gfil = ''; S.f.q = ''; $('#q').value = ''; S.f.caller = ''; store.set(K.caller, ''); renderAll(); } });
