@@ -1558,6 +1558,23 @@ table.tun .prog { cursor: pointer; }
 
 /* ---------------- map (OpenStreetMap): Route and Hub Analyzer on a real map ---------------- */
 .map-seg { flex: none; }
+/* Route → Dhan Trips: its trucks with no From / To, by the place they stand at */
+.rseg { margin-top: 12px; }
+.rfree { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 14px 16px; margin-top: 12px; }
+.rfree h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font: 700 19px/1.2 var(--cond); letter-spacing: .3px; }
+.rfree h3 small { font: 500 13px/1.3 var(--font); letter-spacing: 0; color: var(--muted); }
+.rfree .n { font: 700 12px/1.6 var(--font); background: #e4e6f0; border-radius: 999px; padding: 0 8px; }
+.rf-p { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 6px 12px; align-items: start; border-top: 1px solid var(--line); padding: 10px 0; }
+.rf-p:first-of-type { margin-top: 10px; }
+.rf-p:last-child { padding-bottom: 0; }
+.rf-p > b { display: flex; align-items: center; gap: 6px; padding-top: 5px; font: 700 16px/1.2 var(--cond); letter-spacing: .3px; }
+.rf-p > b .ico { width: 15px; height: 15px; color: var(--orange); flex: none; }
+.rf-p > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.rf-p button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 9px; background: #fff; padding: 6px 10px; font-weight: 700; font-size: 13.5px; color: var(--ink); }
+.rf-p button:hover { border-color: var(--c); }
+.rf-p button i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.rf-p button small { font-weight: 500; font-size: 12px; color: var(--muted); }
+@media (max-width: 760px) { .rseg { margin-top: 8px; } .rfree { padding: 12px; } .rf-p { grid-template-columns: minmax(0, 1fr); } }
 #view-route.is-map #routeList, #view-route.is-map .route-hint { display: none; }
 #view-hub.is-map .hflow2, #view-hub.is-map .hf-key { display: none; }
 .map-wrap { margin-bottom: 10px; }

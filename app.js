@@ -35,7 +35,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full / blocked */ } }
   };
-  const APP_VER = 'v128';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
+  const APP_VER = 'v129';   // same number as sw.js CACHE — shown on the print, to see which version a computer runs
   const K = {
     user: 'vpt_user', caller: 'vpt_caller', group: 'vpt_group', closed: 'vpt_closed',
     progs: 'vpt_programs_local', cache: 'vpt_cache_v1', progCache: 'vpt_prog_cache_v1', outbox: 'vpt_outbox_v1', print: 'vpt_print', banner: 'vpt_banner_hidden',
@@ -94,7 +94,7 @@
     closed: new Set(store.get(K.closed, [])),
     sort: { key: 'cat', dir: 1 },
     pseg: 'noprog', pq: '', ploc: '', sel: new Set(),
-    rq: '', rcat: '', // route view: search, one status only
+    rq: '', rcat: '', rtab: 'all', // route view: search, one status only, its tab: every vehicle / 'dhan' only Item "DHAN MARKFED"
     hmode: 'load', hub: '', hubAll: {}, // hub analyzer: loading / unloading point, which hub, sides showing every place
     rmode: store.get('vpt_rmode', 'road'), hview: store.get('vpt_hview', 'flow'), // route: road / map · hub: flow / map
     btab: 'all', gfil: '',   // Board: every vehicle / 'dhan' only Item "DHAN MARKFED" / 'gps' only those with live GPS, and there: moving · standing · old · far ('' = all)
@@ -814,7 +814,7 @@
       '</article>';
   }
 
-  function callerChipsHtml(only) {   // only: count just these vehicles (the Board's Dhan Trips tab)
+  function callerChipsHtml(only) {   // only: count just these vehicles (the Dhan Trips tab of Board and Route)
     const all = only || S.vehicles.filter(v => v.cat !== 'sold');
     const count = {};
     all.forEach(v => { count[v.callerName] = (count[v.callerName] || 0) + 1; });
@@ -834,7 +834,7 @@
     const chips = callerChipsHtml();
     $('#callerChips').innerHTML = S.btab === 'dhan' ? callerChipsHtml(dhanVehicles()) : chips;
     $('#callerChips2').innerHTML = chips;
-    $('#callerChips3').innerHTML = chips;
+    $('#callerChips3').innerHTML = S.rtab === 'dhan' ? callerChipsHtml(dhanVehicles()) : chips;
     renderBadges();
     renderUser();
     renderInboxBtn();
@@ -3424,9 +3424,10 @@
   }
   /** a truck the Route search finds: its number (with or without spaces), places, driver, remarks… */
   const rqHit = (v, q) => v.search.includes(q) || v.search.replace(/ /g, '').includes(q.replace(/ /g, ''));
-  function routeGroups(noSearch) {   // noSearch: every route (the Hub map), whatever is typed in the Route search
-    const by = {}, free = [];
+  function routeGroups(noSearch) {   // noSearch: every route (the Hub map), whatever is typed in the Route search / its tab
+    const by = {}, free = [], dhan = !noSearch && S.rtab === 'dhan';
     S.vehicles.forEach(v => {
+      if (dhan && !isDhan(v)) return;
       if (v.cat === 'sold' || (S.f.caller && v.callerName !== S.f.caller)) return;
       if (!v.from && !v.to) { free.push(v); return; }
       const key = v.from + '→' + v.to;
@@ -3438,7 +3439,8 @@
     if (q) routes = routes.filter(r => norm(r.from + ' ' + r.to).includes(q) || (r.vs = r.vs.filter(v => rqHit(v, q))).length);
     if (S.rcat) routes = routes.filter(r => r.vs.some(v => v.cat === S.rcat));
     routes.sort((a, b) => b.vs.length - a.vs.length || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
-    return { routes: routes, noRoute: free.length, found: q ? free.filter(v => rqHit(v, q)) : [] };   // found: trucks the search found that have no From / To
+    return { routes: routes, noRoute: free.length, found: q ? free.filter(v => rqHit(v, q)) : [],   // found: trucks the search found that have no From / To
+      free: dhan ? free.filter(v => (!q || rqHit(v, q)) && (!S.rcat || v.cat === S.rcat)) : [] };   // Dhan Trips: all its trucks are shown, those with no From / To by where they stand
   }
   /* ---- a route's ways: OSRM's road, its other ways, and the way through a town where trucks stand ---- */
   // colour, edge — pink, gold, sky, lime: none is a truck status colour (Loading blue, Unloading violet, Running green…)
@@ -3676,15 +3678,36 @@
     const go = () => { $('#rpop').hidden = true; $$('.rdot.on').forEach(d => d.classList.remove('on')); };
     if (soon) popTimer = setTimeout(go, 220); else go();
   }
+  /** Route → "All vehicles" / "Dhan Trips" (v129): only the Dhan Markfed trucks on the roads and the map */
+  function routeTabs() {
+    const el = $('#routeSeg'), h = twoTabs('rtab', S.rtab);
+    if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
+  }
+  /** Dhan Trips: how many trucks of All vehicles the search finds that are not in this tab */
+  function notDhanHits() {
+    const q = norm(S.rq);
+    return S.rtab !== 'dhan' || !q ? 0 : S.vehicles.filter(v => v.cat !== 'sold' && !isDhan(v) && (!S.f.caller || v.callerName === S.f.caller) && (!S.rcat || v.cat === S.rcat) && (rqHit(v, q) || norm(v.from + ' ' + v.to).includes(q))).length;
+  }
+  /** Dhan Trips: the trucks with no From / To in the sheet (empty, no program, repair…) by the place they stand at */
+  function freeCard(vs) {
+    if (!vs.length) return '';
+    const by = {};
+    vs.forEach(v => { const k = spellKey(v.cur) || '?', p = by[k] = by[k] || { name: v.cur || 'Location not written', vs: [] }; p.vs.push(v); });
+    return '<section class="rfree"><h3>Not on a route <span class="n">' + vs.length + '</span><small>no From / To in the Calling Sheet — where they are now</small></h3>' +
+      Object.values(by).sort((a, b) => b.vs.length - a.vs.length || a.name.localeCompare(b.name)).map(p => '<div class="rf-p"><b>' + ICO.pin + esc(p.name) + ' <span class="n">' + p.vs.length + '</span></b><div>' +
+        byStatus(p.vs).map(v => '<button type="button" data-v="' + esc(v.vno) + '" style="--c:' + CAT[v.cat].color + '"><i></i>' + esc(v.vno) + ' <small>' + esc(CAT[v.cat].label) + '</small></button>').join('') + '</div></div>').join('') + '</section>';
+  }
   function renderRoutes() {
     warmMap();
-    const key = [S.ver, S.f.caller, S.rq, S.rcat, S.vehicles.length].join('|');
+    routeTabs();
+    const key = [S.ver, S.rtab, S.f.caller, S.rq, S.rcat, S.vehicles.length].join('|');
     if (key === S.routeKey) { if (S.rmode === 'map' && MAPS.routeMap) MAPS.routeMap.map.invalidateSize(); return; }
     S.routeKey = key;
     const list = $('#routeList');
     if (!S.vehicles.length) { list.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>'; return; }
     const g = routeGroups(), counts = {};
     g.routes.forEach(r => r.vs.forEach(v => { counts[v.cat] = (counts[v.cat] || 0) + 1; }));
+    g.free.forEach(v => { counts[v.cat] = (counts[v.cat] || 0) + 1; });
     $('#routeLegend').innerHTML = CATS.filter(c => counts[c.key] || S.rcat === c.key).map(c =>
       '<button type="button" class="chip' + (S.rcat === c.key ? ' on' : '') + '" data-rcat="' + c.key + '" style="--c:' + c.color + '"><span class="sw"></span>' +
       esc(c.label) + ' <b>' + (counts[c.key] || 0) + '</b></button>').join('');
@@ -3695,8 +3718,9 @@
       ['running', 'loading', 'unloading', 'repair'].map(k => kpi(CAT[k].label, counts[k] || 0, CAT[k].color, ICO.truck)).join('');
     hideRoutePop();
     list.innerHTML = (g.routes.length ? g.routes.map((r, i) => { r.k = i; return routeCard(r); }).join('')
-      : '<div class="empty"><b>No route found</b>' + (S.rq || S.rcat ? 'Clear the search / status to see all routes.' : '') + '</div>') +
-      (g.noRoute ? '<p class="hint">' + g.noRoute + ' vehicle' + (g.noRoute > 1 ? 's have' : ' has') + ' no From / To in the Calling Sheet, so ' + (g.noRoute > 1 ? 'they are' : 'it is') + ' not on a route.</p>' : '');
+      : S.rtab === 'dhan' && !dhanVehicles().length ? '<div class="empty"><b>No Dhan Markfed vehicle now</b>No vehicle has DHAN MARKFED in the Item column of the Calling Sheet.</div>'
+      : g.free.length ? '' : '<div class="empty"><b>No route found</b>' + (S.rq || S.rcat ? 'Clear the search / status to see all routes.' : '') + '</div>') +
+      (S.rtab === 'dhan' ? freeCard(g.free) : g.noRoute ? '<p class="hint">' + g.noRoute + ' vehicle' + (g.noRoute > 1 ? 's have' : ' has') + ' no From / To in the Calling Sheet, so ' + (g.noRoute > 1 ? 'they are' : 'it is') + ' not on a route.</p>' : '');
     if (S.rmode === 'map') renderRouteMap();
   }
 
@@ -4227,13 +4251,14 @@
   }
   /* ---- Board → "Live GPS": only the vehicles FleetEdge sends, on a map of their own and as cards — where each one is,
    *  how fast, and how far that is from the place the Calling Sheet says ---- */
+  /** a tab with its count; key: 'btab' (Board) / 'rtab' (Route) */
+  const tabHtml = (key, k, on, html, n) => '<button type="button" role="tab" data-' + key + '="' + k + '" aria-selected="' + (on === k) + '"' + (on === k ? ' class="on"' : '') + '>' + html + (n == null ? '' : ' <span class="n">' + n + '</span>') + '</button>';
+  const twoTabs = (key, on) => tabHtml(key, 'all', on, 'All vehicles', S.vehicles.filter(v => v.cat !== 'sold').length) + tabHtml(key, 'dhan', on, 'Dhan Trips', dhanVehicles().length);
   /** "All vehicles" / "Dhan Trips" / "Live GPS" (only once the live GPS is on) over the Board. Returns: is it the Live GPS one? */
   function boardTabs() {
     const G = S.gps, el = $('#boardSeg'), gps = G.on && S.btab === 'gps', n = G.at ? Object.keys(G.by).length : G.n;
     const on = gps ? 'gps' : S.btab === 'dhan' ? 'dhan' : 'all';
-    const tab = (k, html, c) => '<button type="button" role="tab" data-btab="' + k + '" aria-selected="' + (on === k) + '"' + (on === k ? ' class="on"' : '') + '>' + html + (c == null ? '' : ' <span class="n">' + c + '</span>') + '</button>';
-    const h = tab('all', 'All vehicles', S.vehicles.filter(v => v.cat !== 'sold').length) + tab('dhan', 'Dhan Trips', dhanVehicles().length) +
-      (G.on ? tab('gps', '<i class="gdot"></i>Live GPS', n || null) : '');
+    const h = twoTabs('btab', on) + (G.on ? tabHtml('btab', 'gps', on, '<i class="gdot"></i>Live GPS', n || null) : '');
     el.hidden = false;
     if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
     return gps;
@@ -5036,14 +5061,14 @@
     m.dcT = setTimeout(() => declutter(m), ms || 60);
   }
   /** zoom to where most of it is: a few far places (Bangalore, Gujarat) stay a zoom-out away */
-  function mapFit(m, pts, key, trim) {
+  function mapFit(m, pts, key, trim, maxZ) {
     if (m.gp) return;   // a vehicle's panel / Play Back is open: the map stays where it is
     key += '|' + (m.map.getContainer().clientWidth < 600);   // phone ⇄ computer size: fit again
     if (m.fit === key || !pts.length) return;
     m.fit = key;
     const cut = (xs, p) => xs.slice().sort((a, b) => a - b)[Math.min(xs.length - 1, Math.max(0, Math.round((xs.length - 1) * p)))];
     const lat = pts.map(p => p[0]), lng = pts.map(p => p[1]), edge = trim !== false && pts.length > 12 ? 0.06 : 0;
-    m.map.fitBounds([[cut(lat, edge), cut(lng, edge)], [cut(lat, 1 - edge), cut(lng, 1 - edge)]], { paddingTopLeft: [m.padX || 30, 72], paddingBottomRight: [m.padX || 30, m.padB || 30], maxZoom: 9 });   // room on top for the hub box / pins
+    m.map.fitBounds([[cut(lat, edge), cut(lng, edge)], [cut(lat, 1 - edge), cut(lng, 1 - edge)]], { paddingTopLeft: [m.padX || 30, 72], paddingBottomRight: [m.padX || 30, m.padB || 30], maxZoom: maxZ || 9 });   // room on top for the hub box / pins
   }
 
   /** Route tab on the map, like Google Maps: every route along its real road. Pick a route to see it alone with its
@@ -5111,7 +5136,7 @@
     list.addEventListener('click', e => { const b = e.target.closest('[data-find]'); if (b) go(b.dataset.find); });
   }
   /** the Route map with only this vehicle */
-  function showOnRoute(no) { setView('route'); $('#rq').value = no; S.rq = ''; routeSearch(no); routeMapInView(); }
+  function showOnRoute(no) { if (S.rtab === 'dhan' && !isDhan(gpsV(no))) S.rtab = 'all'; setView('route'); $('#rq').value = no; S.rq = ''; routeSearch(no); routeMapInView(); }
   /** to a vehicle on the Live GPS tab's map (from its card, its details, the search); mode: 'track' / 'play' opens that */
   async function gpsGo(no, mode) {
     if (S.view !== 'board' || S.btab !== 'gps') { S.btab = 'gps'; setView('board'); }
@@ -5840,9 +5865,9 @@
       const to = placeLL(focus.name);
       if (to && !ends[to.join(',')]) { end(focus.name, to, 'B', 0); pts.push(to); }   // its pin, even when no route starts / ends here
       hubData('load', focus.name).inn.forEach(gp => {
-        const a = placeLL(gp.place), n = gp.vs.length;
-        if (!a || !to || a.join() === to.join()) return;
-        coming.push(...gp.vs);
+        const gvs = S.rtab === 'dhan' ? gp.vs.filter(isDhan) : gp.vs, a = placeLL(gp.place), n = gvs.length;
+        if (!n || !a || !to || a.join() === to.join()) return;
+        coming.push(...gvs);
         sum.in[0]++; sum.in[1] += n;
         const rd = flowLine(m, a, to, { color: '#1a73e8', edge: '#0b3d91', n: n, look: 'sel',
           tip: esc(gp.place + ' → ' + focus.name) + ' · ' + n + ' empty truck' + (n > 1 ? 's' : '') + ' coming to load' });
@@ -5860,7 +5885,8 @@
           ? ' · <b>' + selRoad.length + ' possible routes</b> (' + selRoad.map((l, i) => '<span class="mp-wk" style="--lc:' + l.col + '">' + (i + 1) + '</span> ' + l.w.km + ' km').join(' · ') + ')'
           : ' · ' + selRoad[0].w.km + ' km · ~' + esc(truckTime(selRoad[0].w.min, selRoad[0].w.km)) + ' by truck') +
           ' · ' + sel.vs.length + ' truck' + s(sel.vs.length) + all
-        : 'Pick a loading / unloading point (or tap its pin) to light up every route coming to it — or tap a route line to see it alone.';
+        : S.rtab === 'dhan' && !dhanVehicles().length ? '<b>No Dhan Markfed vehicle now</b>'
+        : (S.rtab === 'dhan' ? '<b>Dhan Trips</b> · only the Dhan Markfed trucks. ' : '') + 'Pick a loading / unloading point (or tap its pin) to light up every route coming to it — or tap a route line to see it alone.';
     const major = new Set(Object.keys(ends).sort((x, y) => ends[y].n - ends[x].n).slice(0, narrow ? 6 : 12));
     Object.keys(ends).forEach(k => {
       const e = ends[k], kind = e.roles.A && e.roles.B ? 'ab' : e.roles.A ? 'a' : 'b', big = sel || (focus && spellKey(e.name) === fk);
@@ -5878,7 +5904,7 @@
       m.marks.addLayer(mk);
     });
     const seen = new Set();
-    const vs = (sel ? sel.vs : g.routes.filter(r => !focus || role(r)).flatMap(r => r.vs).concat(coming, S.rq && !some ? g.found.filter(gpsOf) : []))   // a searched truck with no From / To: on the map by its GPS
+    const vs = (sel ? sel.vs : g.routes.filter(r => !focus || role(r)).flatMap(r => r.vs).concat(coming, some ? [] : g.free, S.rq && !some ? g.found.filter(gpsOf) : []))   // no From / To: Dhan Trips at the place they stand; a searched truck by its GPS
       .filter(v => (!S.rcat || v.cat === S.rcat) && !seen.has(v.vno) && seen.add(v.vno));
     // a truck away from every road shown: its own road from where it is now to where it goes next
     const focusLL = focus && placeLL(focus.name);
@@ -5892,24 +5918,24 @@
     // the Route search: only what it found is on the map; a line over the map says what, with ✕ to clear it
     const searching = !!S.rq && !some, one = searching && vs.length === 1 ? vs[0] : null;
     if (searching) {
-      const nr = g.routes.length;
+      const nr = g.routes.length, more = vs.length ? 0 : notDhanHits();
       $('#routeEta').innerHTML = '<span class="ms-q">🔍 “' + esc(S.rq) + '”</span> ' +
         (one ? '<b>' + esc(one.vno) + '</b> · ' + esc(CAT[one.cat].label) + ' · ' + esc((one.from || '?') + ' → ' + (one.to || '?')) + (one.cur ? ' · now <b>' + esc(one.cur) + '</b>' : '') + (gpsOf(one) ? ' · 📡 <b>' + esc(gpsPlace(gpsOf(one))) + '</b> · ' + esc(gpsText(gpsOf(one))) : '')
-          : vs.length ? '<b>' + vs.length + ' trucks</b> on ' + nr + ' route' + s(nr) : '<b>nothing found on the routes</b>' + (S.rcat ? ' (with ' + esc(CAT[S.rcat].label) + ' only)' : '')) +
+          : vs.length ? '<b>' + vs.length + ' trucks</b> on ' + nr + ' route' + s(nr) : more ? '<b>not in Dhan Trips</b> · <button type="button" class="link" data-rtab="all">' + more + ' found in All vehicles — show</button>' : '<b>nothing found on the routes</b>' + (S.rcat ? ' (with ' + esc(CAT[S.rcat].label) + ' only)' : '')) +
         (g.found.length ? ' · no From / To in the sheet: ' + g.found.map(v => '<button type="button" class="link" data-v="' + esc(v.vno) + '">' + esc(shortNo(v.vno)) + '</button>').join(' ') : '') +
         ' <button type="button" class="link ms-clear" data-rqclear>✕ Clear search</button>';
     }
     // all routes: zoom to where the trucks are (the far route ends stay a zoom-out away); a route / point: all of it;
     // a search: to the trucks it found — just one: right to it, its card open and a pulse on it
-    const fitKey = [S.f.caller, searching ? 'q:' + vs.map(v => v.vno).join() + (S.gps.at ? '+gps' : '') : '', S.rcat, sel ? rkey(sel) + (selRoad ? '+road' : '') : '', focus ? '@' + fk : ''].join('|');
+    const fitKey = [S.rtab, S.f.caller, searching ? 'q:' + vs.map(v => v.vno).join() + (S.gps.at ? '+gps' : '') : '', S.rcat, sel ? rkey(sel) + (selRoad ? '+road' : '') : '', focus ? '@' + fk : ''].join('|');
     if (one && m.vmk && m.vmk[one.vno]) { if (m.fit !== fitKey) { m.fit = fitKey; setTimeout(() => flyToTruck(m, one.vno), 250); } }
-    else mapFit(m, searching && tp.length ? tp : !some && tp.length >= 3 ? tp : pts.concat(tp), fitKey, !some);
+    else mapFit(m, searching && tp.length ? tp : !some && tp.length >= 3 ? tp : pts.concat(tp), fitKey, !some, sel || focus ? 11 : S.rtab === 'dhan' ? CARD_Z - 0.4 : 9);   // a short road (paddy: 20–50 km) is brought near
     // the Status box counts every truck shown whatever status is picked
     const keep = S.rcat;
     S.rcat = '';
     const g0 = routeGroups(), sel0 = sel && g0.routes.find(r => rkey(r) === rkey(sel)), seen0 = new Set();
     S.rcat = keep;
-    routeStat(m, (sel0 ? sel0.vs : g0.routes.filter(r => !focus || role(r)).flatMap(r => r.vs).concat(coming)).filter(v => !seen0.has(v.vno) && seen0.add(v.vno)), vs);
+    routeStat(m, (sel0 ? sel0.vs : g0.routes.filter(r => !focus || role(r)).flatMap(r => r.vs).concat(coming, some ? [] : g0.free)).filter(v => !seen0.has(v.vno) && seen0.add(v.vno)), vs);
     const lk = multi ? [LANE_KEY] : [], tk = truckKey(vs);
     mapNote(note, lost, missing, vs, focus ? [['#1a73e8', 'coming in'], ['#188038', 'going out']].concat(lk, [['#9aa0a6', 'other routes']], tk, [['', 'tap a place for its trucks', 'tip']])
       : sel ? (selRoad && selRoad.length > 1 ? selRoad.map((l, i) => [l.col, 'route ' + (i + 1) + (l.name ? ' (via ' + l.name + ')' : '') + (l.stops.length ? '' : ' · no truck now')]) : [['#1a73e8', 'this route']]).concat([['#9aa0a6', 'other routes']], tk, [['', 'tap a truck for details', 'tip']])
@@ -6732,7 +6758,12 @@
     ['#callerChips', '#callerChips2', '#callerChips3'].forEach(sel => $(sel).addEventListener('click', e => {
       const b = e.target.closest('[data-caller]'); if (b) setCaller(b.dataset.caller);
     }));
-    // route view: search, status filter, tap a vehicle
+    // route view: its tabs (also "show in All vehicles" when a search finds nothing in Dhan Trips)
+    $('#view-route').addEventListener('click', e => {
+      const b = e.target.closest('[data-rtab]');
+      if (b && b.dataset.rtab !== S.rtab) { S.rtab = b.dataset.rtab; S.rpick = S.rplace = ''; renderAll(); }
+    });
+    // search, status filter, tap a vehicle
     let rqt = null;
     $('#rq').addEventListener('input', e => { clearTimeout(rqt); rqt = setTimeout(() => routeSearch(e.target.value.trim()), IS_PHONE ? 220 : 120); });
     $('#rq').addEventListener('keydown', e => {   // Enter: search now, close the phone keyboard, the map in view
@@ -6781,6 +6812,8 @@
         const more = e.target.closest('[data-hmore]');
         if (more) { S.hubAll[more.dataset.hmore] = true; renderHub(); return; }
         if (e.target.closest('[data-hubbox]')) { const p = $('#hubBody .hf-at'); if (p) { p.hidden = !p.hidden; drawHubLinks(); } return; }
+        const fr = e.target.closest('.rfree [data-v]');   // Dhan Trips: a truck that is not on a route
+        if (fr) { openDetail(fr.dataset.v); return; }
         const d = e.target.closest('.rdot');
         if (!d) return;
         if (hoverable) { hideRoutePop(); openDetail(d.dataset.v); } else showRoutePop(d);

@@ -113,7 +113,28 @@ window.VPT_PLACES = {
   "BERLA": [21.5245, 81.4785], "KASDOL": [21.6194, 82.4271], "HATHBANDH": [21.6274, 81.8461],
   "OFFICE": [21.0914, 80.9726],                                  // the office: Daman Mandeep Roadlines, NH53 just past the Rajnandgaon bypass (Google Maps)
   "DM AGRO": [21.0748, 80.9543], "DM ARGO": [21.0748, 80.9543],  // Banhardi, Rajnandgaon (plus code 3XF3+WP, PIN 491441)
-  "KHAPSHI": [16.9364, 74.0181]                                  // Kapshi, Shahuwadi, Kolhapur (Maharashtra)
+  "KHAPSHI": [16.9364, 74.0181],                                 // Kapshi, Shahuwadi, Kolhapur (Maharashtra)
+  // ---- Dhan Markfed (v129, 2 Jan 2027): the paddy villages and storage centres of Balod — positions from GeoNames,
+  // which village it is from the Census list (tehsil, Gram Panchayat, neighbours). (?) = our best guess, ask the office
+  "FUNDABHATA": [20.8833, 81.3600], "FUNDABHATHA": [20.8833, 81.3600],   // (?) Funda, Gunderdehi — storage centre
+  "MALIGHORI": [20.7675, 81.1431], "JAGTARA": [20.6978, 81.2692],       // storage centres: Dondi Lohara · Jagatara near Balod (the small Jagtara is in Gurur)
+  "KUWAGONDI": [20.4572, 81.1158], "KUAGONDI": [20.4572, 81.1158], "GUDUM": [20.4450, 81.0882], "GHOTIYA": [20.5892, 81.1772],   // Dondi
+  "KOTAGAON": [20.5169, 81.0517], "KATAGAON": [20.5169, 81.0517],       // Dondi; KATAGAON (?) the same
+  "SURDONGAR": [20.4720, 81.1450], "SURDONGER": [20.4720, 81.1450], "SHURDONGER": [20.4720, 81.1450],   // Markatola alias Surdongar, Dondi (from its neighbours)
+  "BHARITOLA 43": [20.5122, 81.1542], "BHARRITOLA 43": [20.5122, 81.1542], "BARITOLA 43": [20.5122, 81.1542],   // Gram Panchayat "Bharritola 43", Dondi
+  "BHARITOLA 36": [20.6403, 81.0558], "BHARRITOLA 36": [20.6403, 81.0558],   // Gram Panchayat "Bharritola 36", Dondi
+  "BELMAND": [20.7444, 81.2675], "PONDI": [20.7622, 81.2781], "PARRAS": [20.7403, 81.1953], "PAARAS": [20.7403, 81.1953],   // Balod
+  "LATABOD": [20.7897, 81.2575], "LATABOAD": [20.7897, 81.2575], "LATABOR": [20.7897, 81.2575], "PARSADA": [20.8264, 81.1769],   // Balod; PARSADA (?): two more in Gunderdehi
+  "SIKOSA": [20.8725, 81.2814], "SAREKA": [20.8522, 81.3136], "SAREKHA": [20.8522, 81.3136], "SIRRI": [21.0400, 81.3758],   // Gunderdehi
+  "KALANGPUR": [20.8921, 81.3495], "BHATAGAON B": [20.8444, 81.2881], "BHATAGAON": [20.8444, 81.2881],   // Gunderdehi: Bhathagaon (Bhagwan)
+  "SIBDI": [20.9775, 81.1197], "KHURSUNI": [21.0342, 81.1650], "KURDI": [20.8594, 81.2139], "PIRID": [20.8344, 81.1969],   // Arjunda
+  "BHARDAKALA": [20.9931, 81.1444], "BARDAKALA": [20.9931, 81.1444], "PARSTARAI": [20.9192, 81.2128],   // Arjunda: Bharda Kalan, Parastarai
+  "KANDUL": [20.9481, 81.2408], "KHANDUL": [20.9481, 81.2408], "KANDUR": [20.9481, 81.2408],   // Arjunda; KANDUR (?) the same
+  "CHANDANBIRAHI": [20.9189, 81.2686], "CHANDANBIRHI": [20.9189, 81.2686], "CHANDANBHERI": [20.9189, 81.2686],   // (?) Arjunda; another one is in Gurur
+  "ARKAR": [20.8519, 81.4661], "AARKAR": [20.8519, 81.4661], "KOSAKONDI": [20.8286, 81.4464], "KOSAGONDI": [20.8286, 81.4464], "DHOBANPURI": [20.7042, 81.3525],   // Gurur
+  "FAGUNDAH": [20.7026, 81.4531], "PHAGUNDAH": [20.7026, 81.4531], "FUNDADAH": [20.7026, 81.4531],   // (approx) Phagundah, Gurur; FUNDADAH (?) the same
+  "PINKAPAR": [20.9711, 80.9614],                                // (?) Marri Bangla Deori, the big one
+  "TELITOLA": [20.5861, 80.7372], "TILITOLA": [20.5861, 80.7372]   // (?) next to Mohla
 };
 
 /* A place far off the straight way from A to B that is still right on that route (the lorries' road goes round
